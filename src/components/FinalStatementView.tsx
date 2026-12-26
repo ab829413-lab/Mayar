@@ -1,0 +1,434 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Copy,
+  Download,
+  ExternalLink,
+  FileSpreadsheet,
+  FileText,
+  Printer,
+} from 'lucide-react';
+import { ArtifactCode } from './ArtifactCode';
+import { ALL_INDICATORS } from '../data/standards';
+import { PORTFOLIO_COMMON_PITFALLS } from '../data/assessmentRubric';
+import {
+  EVIDENCE_TYPE_LABELS,
+  EXPERIENCE_META,
+  IndicatorRecord,
+  MASTERY_META,
+  TRACK_META,
+  UserProfile,
+} from '../types';
+import {
+  ProgressStats,
+  buildFinalStatementRows,
+  generateCsvReport,
+  generateWordHtmlReport,
+} from '../utils/portfolio';
+import { triggerFileDownload } from '../utils/storage';
+
+interface FinalStatementViewProps {
+  profile: UserProfile;
+  records: Record<string, IndicatorRecord>;
+  stats: ProgressStats;
+  isActivated?: boolean;
+  onRequireActivation?: (reason: string) => void;
+  onJumpToIndicator: (code: string) => void;
+  onNotify: (msg: string) => void;
+}
+
+export const FinalStatementView: React.FC<FinalStatementViewProps> = ({
+  profile,
+  records,
+  stats,
+  isActivated = true,
+  onRequireActivation,
+  onJumpToIndicator,
+  onNotify,
+}) => {
+  const [onlyCovered, setOnlyCovered] = useState(false);
+
+  const ensureActivated = (): boolean => {
+    if (isActivated || !onRequireActivation) return true;
+    onRequireActivation(
+      'تصدير وطباعة البيان الختامي الكامل متاح في النسخة المفعّلة (دفعة واحدة بدون اشتراك).'
+    );
+    return false;
+  };
+
+  const allRows = useMemo(
+    () => buildFinalStatementRows(ALL_INDICATORS, records, profile.track),
+    [records, profile.track]
+  );
+
+  const rows = useMemo(
+    () => (onlyCovered ? allRows.filter((r) => r.evidenceCount > 0) : allRows),
+    [allRows, onlyCovered]
+  );
+
+  const handleExportWord = () => {
+    if (!ensureActivated()) return;
+    const html = generateWordHtmlReport(profile, allRows, stats);
+    const filename = `البيان-الختامي-${(profile.name || 'المعلم').replace(/\s+/g, '-')}.doc`;
+    triggerFileDownload(filename, html, 'application/msword;charset=utf-8');
+    onNotify('تم تنزيل البيان الختامي بصيغة Word (.doc).');
+  };
+
+  const handleExportCsv = () => {
+    if (!ensureActivated()) return;
+    const csv = generateCsvReport(allRows);
+    const filename = `جدول-معايير-المعلمين-${(profile.name || 'المعلم').replace(/\s+/g, '-')}.csv`;
+    triggerFileDownload(filename, csv, 'text/csv;charset=utf-8');
+    onNotify('تم تنزيل الجدول بصيغة CSV متوافقة مع Excel العربي.');
+  };
+
+  const handleCopyText = async () => {
+    if (!ensureActivated()) return;
+    const text = allRows
+      .filter((r) => r.evidenceCount > 0)
+      .map(
+        (r) =>
+          `${r.indicatorCode} | ${r.masteryLabel} | ${r.artifactCodes} | ${r.reflectionSummary || '—'}`
+      )
+      .join('\n');
+
+    if (!text) {
+      onNotify('أضف دليلاً واحداً على الأقل قبل نسخ الجدول.');
+      return;
+    }
+
+    const header = 'الرمز | المستوى | رموز الأدلة | التعليق التأملي\n';
+    try {
+      await navigator.clipboard.writeText(header + text);
+      onNotify('تم نسخ ملخص البيان الختامي إلى الحافظة.');
+    } catch {
+      onNotify('تعذر النسخ التلقائي؛ يمكنك التصدير كملف Word أو CSV.');
+    }
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
+      {/* Header & Export Actions */}
+      <div className="no-print flex flex-wrap items-end justify-between gap-4 border-b border-border-hairline pb-5">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-[28px]">
+            البيان الختامي بتحقق معايير المعلمين
+          </h1>
+          <p className="mt-1.5 max-w-2xl text-sm text-ink-secondary">
+            جدول رسمي جاهز للإرفاق في نهاية ملف الإنجاز الإلكتروني: يربط كل مؤشر برمز الدليل، رابط الملف، والتعليق التأملي الخاص بك دون أي اختلاق.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportWord}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent-hover cursor-pointer sm:text-sm"
+          >
+            <FileText className="h-4 w-4" aria-hidden="true" />
+            <span>تصدير Word</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-strong bg-surface px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-subtle cursor-pointer sm:text-sm"
+          >
+            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+            <span>تصدير Excel</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCopyText}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-strong bg-surface px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-subtle cursor-pointer sm:text-sm"
+          >
+            <Copy className="h-4 w-4" aria-hidden="true" />
+            <span>نسخ النص</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!ensureActivated()) return;
+              window.print();
+            }}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-strong bg-surface px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-subtle cursor-pointer sm:text-sm"
+          >
+            <Printer className="h-4 w-4" aria-hidden="true" />
+            <span>طباعة / PDF</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Print-only Cover Info */}
+      <div className="hidden print-only mb-4 border-b border-border-strong pb-3">
+        <h1 className="text-xl font-bold text-ink">البيان الختامي بتحقق معايير المعلمين</h1>
+        <p className="mt-1 text-xs text-ink-secondary">
+          الاسم: {profile.name || '—'} · المسار: {TRACK_META[profile.track].label} · التخصص:{' '}
+          {profile.specialty} · الجهة: {profile.institution}
+        </p>
+        <p className="mt-1 text-xs text-ink-secondary">
+          نسبة التغطية: {stats.coveredIndicators} من {stats.totalIndicators} مؤشرًا ({stats.percentCovered}%) · إجمالي الأدلة: {stats.totalEvidences}
+        </p>
+      </div>
+
+      {/* Filter & Summary Row */}
+      <div className="no-print mt-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1 rounded-lg bg-subtle p-1">
+          <button
+            type="button"
+            onClick={() => setOnlyCovered(false)}
+            className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              !onlyCovered
+                ? 'bg-surface text-ink font-semibold shadow-xs'
+                : 'text-ink-secondary hover:text-ink'
+            }`}
+          >
+            كل المؤشرات ({stats.totalIndicators})
+          </button>
+          <button
+            type="button"
+            onClick={() => setOnlyCovered(true)}
+            className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              onlyCovered
+                ? 'bg-surface text-accent font-semibold shadow-xs'
+                : 'text-ink-secondary hover:text-ink'
+            }`}
+          >
+            المغطّاة بأدلة فقط ({stats.coveredIndicators})
+          </button>
+        </div>
+
+        <p className="text-xs text-ink-muted tabular-nums">
+          {profile.name || 'المعلم'} · {profile.specialty} · التغطية {stats.percentCovered}%
+        </p>
+      </div>
+
+      {/* Official Table */}
+      <div className="print-table-wrap mt-4 overflow-x-auto rounded-xl border border-border-hairline bg-surface">
+        {rows.length === 0 ? (
+          <div className="px-6 py-12 text-center">
+            <p className="text-sm font-semibold text-ink">لا توجد مؤشرات مغطّاة بأدلة بعد</p>
+            <p className="mt-1 text-xs text-ink-secondary">
+              انتقل إلى «خريطة المعايير» أو «بنك الأدلة» وأضف أول دليل حقيقي من صفّك.
+            </p>
+          </div>
+        ) : (
+          <table className="w-full min-w-[780px] border-collapse text-right text-sm">
+            <thead>
+              <tr className="border-b border-border-hairline bg-canvas text-xs font-semibold text-ink-secondary">
+                <th className="w-20 px-4 py-3 whitespace-nowrap">الرمز</th>
+                <th className="w-64 px-4 py-3">المؤشر الرسمي</th>
+                <th className="w-28 px-4 py-3 whitespace-nowrap">المستوى</th>
+                <th className="w-72 px-4 py-3">الأدلة ورموز ملفات OneDrive</th>
+                <th className="px-4 py-3">التعليق التأملي القصير</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border-hairline">
+              {rows.map((row) => (
+                <tr
+                  key={row.indicatorCode}
+                  className="align-top transition-colors hover:bg-canvas/60"
+                >
+                  <td className="px-4 py-3.5 whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => onJumpToIndicator(row.indicatorCode)}
+                      className="font-mono text-xs font-semibold text-accent hover:underline cursor-pointer tabular-nums"
+                    >
+                      {row.indicatorCode}
+                    </button>
+                  </td>
+                  <td className="px-4 py-3.5">
+                    <div className="text-xs font-medium text-ink leading-relaxed">
+                      {row.indicatorText}
+                    </div>
+                    <div className="mt-1 text-[11px] text-ink-muted">
+                      {row.subStandardTitle}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3.5 whitespace-nowrap">
+                    <span
+                      className={`text-xs font-semibold ${MASTERY_META[row.mastery].textClass}`}
+                    >
+                      {row.masteryLabel}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3.5">
+                    {row.evidences.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => onJumpToIndicator(row.indicatorCode)}
+                        className="no-print text-xs font-medium text-ink-muted hover:text-accent hover:underline cursor-pointer"
+                      >
+                        + أضف دليلاً من خريطة المعايير
+                      </button>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {row.evidences.map((ev) => (
+                          <div key={ev.id} className="text-xs">
+                            <div className="font-semibold text-ink">{ev.title}</div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                              <ArtifactCode code={ev.artifactCode} className="text-[11px]" />
+                              <span aria-hidden="true">·</span>
+                              <span>{EVIDENCE_TYPE_LABELS[ev.type]}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className={EXPERIENCE_META[ev.experience].colorClass}>
+                                {EXPERIENCE_META[ev.experience].shortLabel}
+                              </span>
+                            </div>
+                            {ev.link ? (
+                              <a
+                                href={ev.link}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="no-print mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline"
+                              >
+                                <span>فتح الرابط</span>
+                                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                              </a>
+                            ) : null}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-4 py-3.5 text-xs leading-relaxed text-ink-secondary">
+                    {row.reflectionSummary || '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Bottom tip */}
+      <div className="no-print mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-hairline bg-surface p-4 text-xs text-ink-secondary">
+        <p className="max-w-3xl leading-relaxed">
+          نصيحة قبل التسليم: ملف Word المُصدَّر يحتوي الآن على <span className="font-semibold text-ink">روابط تشعبية قابلة للنقر مباشرة</span> نحو أدلتك على OneDrive / Drive؛ أرفقه في مجلد <span className="font-semibold text-ink">00_الغلاف_والبيان_الختامي</span> وتأكد من اختبار الروابط من نافذة تصفح خفي أو حساب آخر قبل الإرسال. بصيغة <bdi dir="ltr" className="font-mono">.doc</bdi> متوافقة مع Microsoft Word (يمكنك حفظه كـ <bdi dir="ltr" className="font-mono">.docx</bdi> وتنسيق الجداول الطويلة في صفحات مستقلة).
+        </p>
+        <button
+          type="button"
+          onClick={handleExportWord}
+          className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-accent hover:underline cursor-pointer"
+        >
+          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>تنزيل نسخة Word الآن</span>
+        </button>
+      </div>
+
+      {/* Compact pre-submission quality check */}
+      <section
+        aria-label="فحص جاهزية الأدلة قبل التسليم"
+        className="no-print mt-4 rounded-xl border border-border-hairline bg-surface p-4 text-xs"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-ink">فحص سريع قبل تسليم ملف الإنجاز</h2>
+          <span className={stats.linkIssuesCount > 0 ? 'font-semibold text-warn' : 'font-semibold text-ok'}>
+            {stats.linkIssuesCount > 0
+              ? `يوجد ${stats.linkIssuesCount} دليل بدون رابط سحابي صالح`
+              : 'كل الروابط المضافة بصيغة صالحة'}
+          </span>
+        </div>
+        <ul className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3 text-ink-secondary">
+          {stats.byStandard.map((st) => (
+            <li key={st.id} className="rounded-lg bg-canvas px-3 py-2 flex items-center justify-between gap-2">
+              <span className="font-semibold text-ink">{st.shortTitle}</span>
+              <span className="tabular-nums text-ink-muted">
+                {st.covered}/{st.total} مغطّى
+              </span>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-3 border-t border-border-hairline pt-2.5">
+          <p className="text-[11px] font-semibold text-ink-secondary">أخطاء شائعة تجنّبها عند تعبئة الأداة:</p>
+          <ul className="mt-1 list-disc space-y-0.5 ps-4 text-[11px] leading-relaxed text-ink-muted">
+            {PORTFOLIO_COMMON_PITFALLS.map((tip) => (
+              <li key={tip}>{tip}</li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {/* Turnitin-safe narrative structure & official exit form notes */}
+      <section
+        aria-label="دليل البيان النهائي وجلسة الإرشاد الختامية"
+        className="no-print mt-4 rounded-xl border border-border-hairline bg-surface p-5 text-xs"
+      >
+        <h2 className="text-sm font-bold text-ink">
+          مطلوب منك بيان نهائي سردي؟ (تأكد من عدد الكلمات المطلوب مع مدرس المعلمين أو مشرفك)
+        </h2>
+        <p className="mt-1 leading-relaxed text-ink-secondary">
+          في نموذج الجلسة الإرشادية الختامي (<bdi dir="ltr" className="font-mono text-[11px] break-all">12-8-2021_Final_Evaluation_School_Experience_AR_V1.0_Final</bdi>) لا يوجد روبرك رسمي منشور أو عدد كلمات ثابت للبيان النهائي، بل يُقيَّم بحالة عامة من ثلاث:
+          {' '}
+          <span className="font-semibold text-ink">كامل وبمستوى مرضٍ</span> ·{' '}
+          <span className="font-semibold text-ink">غير مرضٍ</span> ·{' '}
+          <span className="font-semibold text-ink">لم يُقدَّم</span>،
+          {' '}وإلى جانبه تقييم التقدم لكل معيار (<span className="font-semibold text-ink">أحمر: بطيء</span> · <span className="font-semibold text-ink">برتقالي: ثابت</span> · <span className="font-semibold text-ink">أخضر: جيد / متميز</span>) مع جملتين على الأقل لنقاط القوة، وجوانب التطور، وهدف أو هدفين.
+        </p>
+
+        <ol className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 text-ink-secondary">
+          <li className="rounded-lg bg-canvas px-3 py-2.5">
+            <span className="font-semibold text-ink">1. مدخل وسياق المدرسة:</span> من أنا وما سياق مدرستي وكيف بدأت الرحلة؟
+          </li>
+          <li className="rounded-lg bg-canvas px-3 py-2.5">
+            <span className="font-semibold text-ink">2. فلسفتي في التعليم:</span> رؤيتي للتعلم ودور المعلم وربطها بمواقف صفية.
+          </li>
+          <li className="rounded-lg bg-canvas px-3 py-2.5">
+            <span className="font-semibold text-ink">3. الربط بالمعايير الثلاثة:</span> أبرز ما تعلمته في المعرفة والممارسة والأخلاقيات بدليل لكل منها.
+          </li>
+          <li className="rounded-lg bg-canvas px-3 py-2.5">
+            <span className="font-semibold text-ink">4. موقف غيّر ممارستي:</span> قرار صفي مبني على دليل وتأمل في أثره على الطلبة.
+          </li>
+          <li className="rounded-lg bg-canvas px-3 py-2.5">
+            <span className="font-semibold text-ink">5. التعليم الدامج والأدوات:</span> كيف دعمت تنوع الطلبة ووظّفت التكنولوجيا بفعالية؟
+          </li>
+          <li className="rounded-lg bg-canvas px-3 py-2.5">
+            <span className="font-semibold text-ink">6. خطتي القادمة:</span> هدفان محددان للتطوير بموعد ومؤشر نجاح واضح.
+          </li>
+        </ol>
+
+        <details className="mt-3 rounded-lg border border-border-hairline bg-canvas p-3 group">
+          <summary className="flex items-center justify-between gap-2 text-xs font-bold text-ink cursor-pointer list-none">
+            <span>قائمة مراجعة ذاتية مقترحة + أسئلة للتأكد من مدرس المعلمين (ليست روبرك رسمياً)</span>
+            <span className="text-[11px] font-medium text-accent group-open:hidden">عرض</span>
+            <span className="hidden text-[11px] font-medium text-ink-muted group-open:inline">إخفاء</span>
+          </summary>
+
+          <div className="mt-2.5 space-y-3 text-ink-secondary">
+            <div>
+              <p className="font-semibold text-ink">3 أسئلة مهمة تأكد منها قبل الكتابة والتسليم:</p>
+              <ul className="mt-1 list-disc space-y-0.5 ps-4 leading-relaxed">
+                <li>ما التعليمات الرسمية للبيان النهائي (المطلوب، عدد الكلمات، والموعد النهائي)؟</li>
+                <li>هل يوجد روبرك تقييم معتمد أو تعريف رسمي لمعنى «مستوى مرضٍ»؟</li>
+                <li>هل يُسلَّم كوثيقة مستقلة أم كجزء داخل ملف الإنجاز الإلكتروني؟</li>
+              </ul>
+            </div>
+
+            <div className="border-t border-border-hairline pt-2.5">
+              <p className="font-semibold text-ink">محاور مراجعة ذاتية اختيارية (اجتهاد تنظيمي فقط — لا يُعتمد كعلامة):</p>
+              <ul className="mt-1.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                <li className="rounded-md bg-surface px-2.5 py-1.5 border border-border-hairline">
+                  <span className="font-semibold text-ink">الفلسفة التربوية:</span> رؤية واضحة مرتبطة بمواقف حقيقية من الصف.
+                </li>
+                <li className="rounded-md bg-surface px-2.5 py-1.5 border border-border-hairline">
+                  <span className="font-semibold text-ink">الربط بالمعايير:</span> تغطية المعرفة والممارسة والأخلاقيات بأمثلة محددة.
+                </li>
+                <li className="rounded-md bg-surface px-2.5 py-1.5 border border-border-hairline">
+                  <span className="font-semibold text-ink">الأدلة وأثرها:</span> ربط كل ادعاء رئيس بدليل يبيّن أثره على تعلم الطلبة.
+                </li>
+                <li className="rounded-md bg-surface px-2.5 py-1.5 border border-border-hairline">
+                  <span className="font-semibold text-ink">التأمل والتحليل:</span> تجاوز الوصف إلى تفسير ما تغيّر في ممارستك ولماذا.
+                </li>
+                <li className="rounded-md bg-surface px-2.5 py-1.5 border border-border-hairline">
+                  <span className="font-semibold text-ink">الأهداف المستقبلية:</span> هدفان بإجراءات عملية وموعد ومؤشر نجاح.
+                </li>
+                <li className="rounded-md bg-surface px-2.5 py-1.5 border border-border-hairline">
+                  <span className="font-semibold text-ink">اللغة والتنظيم:</span> صياغة عربية سليمة ومرتبة بصوتك الشخصي (أصيلة وموثّقة).
+                </li>
+              </ul>
+            </div>
+          </div>
+        </details>
+      </section>
+    </div>
+  );
+};

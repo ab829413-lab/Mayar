@@ -1,0 +1,361 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedSignedIn() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCodeId(code) {
+      return code is string
+        && code.size() == 13
+        && code.matches('^MYR-[A-Z2-9]{4}-[A-Z2-9]{4}$');
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedSignedIn()
+        && request.auth.token.email == 'bilalahmadedeh85@gmail.com';
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidIndicatorCode(code) {
+      return code is string
+        && code.size() >= 5
+        && code.size() <= 12
+        && code.matches('^[0-9]+\\.[0-9]+\\.[0-9]+$');
+    }
+
+    // Validation Blueprint: PortfolioProfile
+    function isValidPortfolioProfile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'track', 'specialty', 'institution',
+          'cohort', 'onboarded', 'checklistDone', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'track', 'specialty', 'institution',
+          'cohort', 'onboarded', 'checklistDone', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() <= 120
+        && data.track is string && data.track in ['pre_service', 'in_service']
+        && data.specialty is string && data.specialty.size() >= 1 && data.specialty.size() <= 80
+        && data.institution is string && data.institution.size() >= 1 && data.institution.size() <= 120
+        && data.cohort is string && data.cohort.size() <= 40
+        && data.onboarded is bool
+        && data.checklistDone is list
+        && data.checklistDone.size() <= 6
+        && data.checklistDone.hasOnly(['od-1', 'od-2', 'od-3', 'od-4', 'od-5', 'od-6'])
+        && (data.checklistDone.size() == 0 || data.checklistDone[0] is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: IndicatorState
+    function isValidIndicatorState(data) {
+      return data.keys().hasAll(['ownerId', 'indicatorCode', 'mastery', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'indicatorCode', 'mastery', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && isValidIndicatorCode(data.indicatorCode)
+        && data.mastery is string && data.mastery in ['none', 'working_towards', 'working_at', 'exceeding']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: EvidenceDoc
+    function isValidEvidenceDoc(data) {
+      return data.keys().hasAll([
+          'ownerId', 'indicatorCode', 'title', 'type', 'experience',
+          'date', 'link', 'artifactCode', 'reflection', 'mentorFeedback',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'indicatorCode', 'title', 'type', 'experience',
+          'date', 'link', 'artifactCode', 'reflection', 'mentorFeedback',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && isValidIndicatorCode(data.indicatorCode)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.type is string && data.type in [
+          'lesson_plan', 'student_work', 'observation', 'assessment_tool',
+          'video_link', 'document', 'reflection', 'stakeholder'
+        ]
+        && data.experience is int && data.experience >= 1 && data.experience <= 3
+        && data.date is string && data.date.size() == 10 && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.link is string && data.link.size() <= 1000
+        && data.artifactCode is string && data.artifactCode.size() >= 1 && data.artifactCode.size() <= 120
+        && data.reflection is string && data.reflection.size() >= 1 && data.reflection.size() <= 2000
+        && data.mentorFeedback is string && data.mentorFeedback.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ActivationCode
+    function isValidActivationCode(data) {
+      return data.keys().hasAll([
+          'code', 'status', 'plan', 'note', 'createdBy',
+          'redeemedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'status', 'plan', 'note', 'createdBy',
+          'redeemedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidCodeId(data.code)
+        && data.status is string && data.status in ['available', 'redeemed']
+        && data.plan is string && data.plan == 'lifetime_v1'
+        && data.note is string && data.note.size() <= 120
+        && isValidId(data.createdBy)
+        && data.redeemedBy is string && data.redeemedBy.size() <= 128
+        && (data.redeemedBy == '' || isValidId(data.redeemedBy))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: UserLicense
+    function isValidUserLicense(data) {
+      return data.keys().hasAll([
+          'ownerId', 'activationCode', 'plan', 'status', 'activatedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'activationCode', 'plan', 'status', 'activatedAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isValidCodeId(data.activationCode)
+        && data.plan is string && data.plan == 'lifetime_v1'
+        && data.status is string && data.status == 'active'
+        && data.activatedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: PaymentConfig
+    function isValidPaymentConfig(data) {
+      return data.keys().hasAll([
+          'priceText', 'cliqAlias', 'whatsappNumber', 'note', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'priceText', 'cliqAlias', 'whatsappNumber', 'note', 'updatedAt'
+        ])
+        && data.priceText is string && data.priceText.size() <= 60
+        && data.cliqAlias is string && data.cliqAlias.size() <= 80
+        && data.whatsappNumber is string && data.whatsappNumber.size() <= 20 && data.whatsappNumber.matches('^[0-9]*$')
+        && data.note is string && data.note.size() <= 240
+        && data.updatedAt is timestamp;
+    }
+
+    function hasParentProfileAfter(userId) {
+      return existsAfter(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // Owner-only user portfolio profile (no PII stored)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidPortfolioProfile(incoming())
+        && incoming().ownerId == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidPortfolioProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'track', 'specialty', 'institution', 'cohort',
+            'onboarded', 'checklistDone', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedOwner(userId);
+
+      // Subcollection: self-assessment mastery state per official indicator
+      match /indicators/{indicatorKey} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(indicatorKey)
+          && request.auth.uid == userId;
+
+        allow list: if isSignedIn()
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(indicatorKey)
+          && isValidIndicatorState(incoming())
+          && incoming().ownerId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentProfileAfter(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(indicatorKey)
+          && isValidIndicatorState(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().indicatorCode == existing().indicatorCode
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['mastery', 'updatedAt'])
+          && hasParentProfileAfter(userId);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(indicatorKey);
+      }
+
+      // Subcollection: classroom evidence artifacts mapped to standards
+      match /evidences/{evidenceId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(evidenceId)
+          && request.auth.uid == userId;
+
+        allow list: if isSignedIn()
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(evidenceId)
+          && isValidEvidenceDoc(incoming())
+          && incoming().ownerId == userId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentProfileAfter(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(evidenceId)
+          && isValidEvidenceDoc(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'indicatorCode', 'title', 'type', 'experience', 'date',
+            'link', 'artifactCode', 'reflection', 'mentorFeedback', 'updatedAt'
+          ])
+          && hasParentProfileAfter(userId);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(evidenceId);
+      }
+    }
+
+    // One-time activation codes: admin issues/lists/deletes; verified buyer gets exact code and atomically redeems
+    match /activationCodes/{codeId} {
+      allow get: if isVerifiedSignedIn() && isValidCodeId(codeId);
+      allow list: if isAdmin() && existing().plan == 'lifetime_v1';
+
+      allow create: if isAdmin()
+        && isValidCodeId(codeId)
+        && isValidActivationCode(incoming())
+        && incoming().code == codeId
+        && incoming().status == 'available'
+        && incoming().redeemedBy == ''
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedSignedIn()
+        && isValidCodeId(codeId)
+        && isValidActivationCode(incoming())
+        && (
+          isAdmin()
+          || (
+            existing().status == 'available'
+            && incoming().code == existing().code
+            && incoming().plan == existing().plan
+            && incoming().note == existing().note
+            && incoming().createdBy == existing().createdBy
+            && incoming().createdAt == existing().createdAt
+            && incoming().status == 'redeemed'
+            && incoming().redeemedBy == request.auth.uid
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'redeemedBy', 'updatedAt'
+            ])
+            && existsAfter(/databases/$(database)/documents/licenses/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/licenses/$(request.auth.uid)).data.ownerId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/licenses/$(request.auth.uid)).data.activationCode == codeId
+          )
+        );
+
+      allow delete: if isAdmin() && isValidCodeId(codeId);
+    }
+
+    // User lifetime licenses: buyer reads own & atomically creates by redeeming an available code
+    match /licenses/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin() && existing().plan == 'lifetime_v1';
+
+      allow create: if isValidId(userId)
+        && isValidUserLicense(incoming())
+        && incoming().ownerId == userId
+        && incoming().activatedAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isVerifiedOwner(userId)
+            && exists(/databases/$(database)/documents/activationCodes/$(incoming().activationCode))
+            && get(/databases/$(database)/documents/activationCodes/$(incoming().activationCode)).data.status == 'available'
+            && getAfter(/databases/$(database)/documents/activationCodes/$(incoming().activationCode)).data.status == 'redeemed'
+            && getAfter(/databases/$(database)/documents/activationCodes/$(incoming().activationCode)).data.redeemedBy == userId
+          )
+        );
+
+      allow update: if isAdmin()
+        && isValidId(userId)
+        && isValidUserLicense(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().activatedAt == existing().activatedAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Public payment instructions (managed exclusively by admin)
+    match /appConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'payment';
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && isValidId(configId)
+        && configId == 'payment'
+        && isValidPaymentConfig(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(configId)
+        && configId == 'payment'
+        && isValidPaymentConfig(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(configId) && configId == 'payment';
+    }
+  }
+}
