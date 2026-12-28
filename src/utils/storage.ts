@@ -188,6 +188,28 @@ export function saveFontSizePreference(size: FontSizePreference): void {
   }
 }
 
+const GUIDE_DISMISSED_KEY = 'miyar_guide_dismissed_v1';
+
+export function loadGuideDismissed(): boolean {
+  try {
+    return localStorage.getItem(GUIDE_DISMISSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveGuideDismissed(dismissed: boolean): void {
+  try {
+    if (dismissed) {
+      localStorage.setItem(GUIDE_DISMISSED_KEY, '1');
+    } else {
+      localStorage.removeItem(GUIDE_DISMISSED_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
+
 export function triggerFileDownload(filename: string, content: string, mimeType: string): void {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);

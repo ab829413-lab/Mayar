@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUp,
   Camera,
   Check,
   CheckCircle2,
+  ChevronLeft,
   Cloud,
   Copy,
   ExternalLink,
+  HelpCircle,
   Pencil,
   Plus,
   Search,
@@ -43,6 +46,7 @@ import {
   getMasteryDisplay,
   validateEvidenceLink,
 } from '../utils/portfolio';
+import { loadGuideDismissed, saveGuideDismissed } from '../utils/storage';
 
 interface StandardsViewProps {
   profile: UserProfile;
@@ -75,7 +79,28 @@ export const StandardsView: React.FC<StandardsViewProps> = ({
   const [standardFilter, setStandardFilter] = useState<number | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [guideDismissed, setGuideDismissed] = useState<boolean>(() => loadGuideDismissed());
   const copyTimerRef = useRef<number | null>(null);
+  const listRef = useRef<HTMLElement | null>(null);
+  const detailRef = useRef<HTMLElement | null>(null);
+
+  const handleToggleGuide = (dismiss: boolean) => {
+    setGuideDismissed(dismiss);
+    saveGuideDismissed(dismiss);
+  };
+
+  const handleSelectIndicator = (code: string) => {
+    onSelectCode(code);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      window.requestAnimationFrame(() => {
+        detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+  };
+
+  const handleBackToList = () => {
+    listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   useEffect(() => {
     return () => {
@@ -205,19 +230,72 @@ export const StandardsView: React.FC<StandardsViewProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-hairline bg-surface px-3.5 py-2 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink cursor-pointer"
-        >
-          {cloudSynced ? (
-            <Cloud className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-          ) : (
-            <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-          <span>{cloudSynced ? 'تعديل المسار · متزامن' : 'تعديل المسار والبيانات'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {guideDismissed ? (
+            <button
+              type="button"
+              onClick={() => handleToggleGuide(false)}
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-hairline bg-surface px-3.5 py-2 text-xs font-medium text-accent transition-colors hover:border-border-strong cursor-pointer"
+            >
+              <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>كيف أستخدم المنصة؟</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-hairline bg-surface px-3.5 py-2 text-xs font-medium text-ink-secondary transition-colors hover:border-border-strong hover:text-ink cursor-pointer"
+          >
+            {cloudSynced ? (
+              <Cloud className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+            ) : (
+              <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{cloudSynced ? 'تعديل المسار · متزامن' : 'تعديل المسار والبيانات'}</span>
+          </button>
+        </div>
       </div>
+
+      {/* First-time 3-step quick guide */}
+      {!guideDismissed ? (
+        <section
+          aria-label="دليل سريع في 3 خطوات"
+          className="mt-5 rounded-xl border border-accent/25 bg-accent-soft/70 p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-ink sm:text-base">
+              ابدأ من هنا: طريقة الاستخدام في 3 خطوات بسيطة
+            </h2>
+            <button
+              type="button"
+              onClick={() => handleToggleGuide(true)}
+              className="shrink-0 whitespace-nowrap rounded-lg border border-border-strong bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:bg-subtle cursor-pointer"
+            >
+              فهمت، إخفاء الشرح
+            </button>
+          </div>
+          <ol className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3 text-xs leading-relaxed">
+            <li className="rounded-lg bg-surface p-3 border border-border-hairline">
+              <strong className="block text-accent">1. اختر مؤشراً من القائمة</strong>
+              <span className="mt-0.5 block text-ink-secondary">
+                اضغط أي مؤشر (مثل <bdi dir="ltr" className="font-mono">2.4.2</bdi>) لتشاهد معناه وفكرة دليل جاهزة لتخصصك.
+              </span>
+            </li>
+            <li className="rounded-lg bg-surface p-3 border border-border-hairline">
+              <strong className="block text-accent">2. اضغط «+ إضافة دليل»</strong>
+              <span className="mt-0.5 block text-ink-secondary">
+                اكتب عنوان عملك وضع رابط Google Drive أو OneDrive وسطراً يوضح أثره على الطلبة.
+              </span>
+            </li>
+            <li className="rounded-lg bg-surface p-3 border border-border-hairline">
+              <strong className="block text-accent">3. انسخ أو صدّر جاهزاً</strong>
+              <span className="mt-0.5 block text-ink-secondary">
+                اضغط «نسخ البطاقة» للصق في Word أو Sway، أو افتح «البيان الختامي» لتنزيل ملف Word ملوّن.
+              </span>
+            </li>
+          </ol>
+        </section>
+      ) : null}
 
       {/* Clean full-width single-elevation progress summary */}
       <section
@@ -290,16 +368,25 @@ export const StandardsView: React.FC<StandardsViewProps> = ({
       </section>
 
       <p className="mt-2.5 text-xs leading-relaxed text-ink-muted">
-        وفق الدليل الإرشادي لأداة التقييم الذاتي (الجامعة الأردنية 2026/2027): الأداة للتعلم والتوثيق والتأمل وليست لوضع العلامات — تُظهر نسبة إنجازك فقط (38 مؤشراً للتخصصات التدريسية، و37 مؤشراً لتخصص الإرشاد).{' '}
-        {profile.track === Track.PRE_SERVICE
-          ? 'في الخبرة الأولى (الأصفر / مبتدئ) يطلب عدد من المشرفين البدء بتظليل وتوثيق قرابة 12 مؤشراً فقط ثم التوسع تدريجياً في الخبرات التالية.'
-          : 'في مسار أثناء الخدمة (QRTA): يُظلَّل الإنجاز بالأصفر للخبرة الأولى والأزرق للخبرة الثانية، مع خانة لملاحظات مدرس المعلمين وأخرى للصديق الناقد.'}
+        {profile.track === Track.PRE_SERVICE ? (
+          <>
+            وفق الدليل الإرشادي لأداة التقييم الذاتي (الجامعات الرسمية 2026/2027): الأداة للتعلم والتوثيق والتأمل وليست لوضع العلامات — تُظهر نسبة إنجازك فقط (38 مؤشراً للتخصصات التدريسية، و37 مؤشراً لتخصص الإرشاد). في الخبرة الأولى (الأصفر / مبتدئ) يطلب عدد من المشرفين البدء بتظليل وتوثيق قرابة 12 مؤشراً فقط ثم التوسع تدريجياً في الخبرات التالية.
+          </>
+        ) : (
+          <>
+            وفق دليل الدبلوم المهني في أكاديمية الملكة رانيا لتدريب المعلمين (QRTA): الأداة للتوثيق والتأمل والتطور المهني وليست لوضع العلامات. يُظلَّل الإنجاز بالأصفر للخبرة الأولى والأزرق للخبرة الثانية، مع خانة لملاحظات مدرس المعلمين وأخرى للصديق الناقد.
+          </>
+        )}
       </p>
 
       {/* Main Two-Zone Workspace */}
       <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
         {/* Start Zone: Searchable Indicators List */}
-        <section aria-label="قائمة المؤشرات الرسمية" className="min-w-0">
+        <section
+          ref={listRef}
+          aria-label="قائمة المؤشرات الرسمية"
+          className="min-w-0 scroll-mt-28"
+        >
           {/* Filters Toolbar */}
           <div className="space-y-3 rounded-xl border border-border-hairline bg-surface p-4">
             <div className="relative">
@@ -377,8 +464,12 @@ export const StandardsView: React.FC<StandardsViewProps> = ({
             </div>
           </div>
 
+          <p className="mt-3 px-1 text-xs font-medium text-ink-secondary lg:hidden">
+            اضغط أي مؤشر لفتح معناه وأمثلة أدلة جاهزة وإضافة دليلك مباشرة:
+          </p>
+
           {/* Indicators List */}
-          <div className="mt-4 overflow-hidden rounded-xl border border-border-hairline bg-surface">
+          <div className="mt-2 overflow-hidden rounded-xl border border-border-hairline bg-surface lg:mt-4">
             {filteredIndicators.length === 0 ? (
               <div className="px-6 py-12 text-center">
                 <p className="text-sm font-semibold text-ink">لا توجد مؤشرات مطابقة لبحثك</p>
@@ -411,7 +502,7 @@ export const StandardsView: React.FC<StandardsViewProps> = ({
                     <li key={ind.code}>
                       <button
                         type="button"
-                        onClick={() => onSelectCode(ind.code)}
+                        onClick={() => handleSelectIndicator(ind.code)}
                         aria-current={isSelected ? 'true' : undefined}
                         className={`w-full px-4 py-3.5 text-right transition-colors cursor-pointer ${
                           isSelected
@@ -445,17 +536,20 @@ export const StandardsView: React.FC<StandardsViewProps> = ({
                             </p>
                           </div>
 
-                          <div className="shrink-0 text-left text-xs">
-                            <div
-                              className={`font-semibold whitespace-nowrap ${getMasteryDisplay(effectiveMastery, profile.track).textClass}`}
-                            >
-                              {count > 0
-                                ? getMasteryDisplay(effectiveMastery, profile.track).shortLabel
-                                : 'ناقص'}
+                          <div className="flex shrink-0 items-center gap-1.5 text-left text-xs">
+                            <div>
+                              <div
+                                className={`font-semibold whitespace-nowrap ${getMasteryDisplay(effectiveMastery, profile.track).textClass}`}
+                              >
+                                {count > 0
+                                  ? getMasteryDisplay(effectiveMastery, profile.track).shortLabel
+                                  : 'ناقص'}
+                              </div>
+                              <div className="mt-0.5 whitespace-nowrap text-ink-muted tabular-nums">
+                                {count === 0 ? 'بلا أدلة' : `${count} ${count === 1 ? 'دليل' : 'أدلة'}`}
+                              </div>
                             </div>
-                            <div className="mt-0.5 whitespace-nowrap text-ink-muted tabular-nums">
-                              {count === 0 ? 'بلا أدلة' : `${count} ${count === 1 ? 'دليل' : 'أدلة'}`}
-                            </div>
+                            <ChevronLeft className="h-4 w-4 shrink-0 text-ink-muted lg:hidden" aria-hidden="true" />
                           </div>
                         </div>
                       </button>
@@ -469,9 +563,19 @@ export const StandardsView: React.FC<StandardsViewProps> = ({
 
         {/* End Zone: Sticky Active Indicator Detail Panel */}
         <aside
+          ref={detailRef}
           aria-label={`تفاصيل المؤشر ${activeIndicator.code}`}
-          className="lg:sticky lg:top-20 rounded-xl border border-border-hairline bg-surface p-5"
+          className="scroll-mt-28 lg:sticky lg:top-20 rounded-xl border border-border-hairline bg-surface p-5"
         >
+          <button
+            type="button"
+            onClick={handleBackToList}
+            className="mb-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-border-hairline bg-canvas px-3 py-2 text-xs font-semibold text-accent transition-colors hover:bg-subtle lg:hidden cursor-pointer"
+          >
+            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>العودة لقائمة المؤشرات</span>
+          </button>
+
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
             <div className="min-w-0">
               <span className="font-mono font-semibold text-accent tabular-nums">
@@ -626,7 +730,11 @@ export const StandardsView: React.FC<StandardsViewProps> = ({
               <button
                 type="button"
                 onClick={() => onAddEvidenceForCode(activeIndicator.code)}
-                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-accent px-3 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent-soft cursor-pointer"
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                  activeRecord.evidences.length === 0
+                    ? 'bg-accent text-white hover:bg-accent-hover'
+                    : 'border border-accent text-accent hover:bg-accent-soft'
+                }`}
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>إضافة دليل</span>

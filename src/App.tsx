@@ -391,6 +391,12 @@ export default function App() {
         );
       }
     }
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const handleSelectTab = (tab: ActiveTab) => {
+    setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleSetMastery = (code: string, mastery: MasteryLevel) => {
@@ -626,7 +632,7 @@ export default function App() {
     <div className="flex min-h-screen flex-col bg-canvas text-ink">
       <TopBar
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
         onOpenAddEvidence={() => handleOpenAddEvidence(selectedCode)}
       />
 

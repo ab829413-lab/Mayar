@@ -64,20 +64,43 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:py-16">
-        <div className="grid grid-cols-1 items-stretch gap-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-14">
+      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10 lg:py-16">
+        <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:gap-14">
           {/* Editorial Value Proposition Column */}
-          <div className="flex flex-col justify-between gap-10 py-2">
+          <div className="flex flex-col justify-between gap-7 py-1 sm:gap-10 sm:py-2">
             <div>
               <p className="text-sm font-semibold text-accent">معيار · الدبلوم المهني والعالي في الأردن</p>
-              <h1 className="mt-3 text-3xl font-bold leading-snug tracking-tight text-ink sm:text-4xl">
+              <h1 className="mt-2.5 text-[28px] font-bold leading-snug tracking-tight text-ink sm:mt-3 sm:text-4xl">
                 اعرف الدليل المناسب لكل معيار، وسلّم ملف إنجازك بثقة.
               </h1>
-              <p className="mt-4 max-w-xl text-base leading-relaxed text-ink-secondary">
-                أداة عربية سهلة ومجانية تعمل مباشرة داخل متصفحك بدون تسجيل معقد. تساعدك على تنظيم ملف إنجازك خطوة بخطوة: ربط أدلتك الصفية بالمؤشرات الرسمية الـ<span className="tabular-nums font-semibold">{TOTAL_INDICATORS_COUNT}</span>، التأكد من عمل الروابط، وتجهيز جدول البيان الختامي.
+              <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-ink-secondary sm:mt-4 sm:text-base">
+                أداة عربية سهلة تساعدك على <strong>تنظيم ملف إنجازك بنفسك</strong> خطوة بخطوة: ربط أدلتك الصفية بالمؤشرات الرسمية الـ<span className="tabular-nums font-semibold">{TOTAL_INDICATORS_COUNT}</span>، التأكد من عمل الروابط، وتجهيز جدول البيان الختامي. <strong className="text-ink">تجربة مجانية لأول 3 أدلة وتصفح كامل للمعايير</strong>، ثم تفعيل دائم دفعة واحدة بدون اشتراك شهري.
               </p>
 
-              <dl className="mt-10 divide-y divide-border-hairline border-y border-border-hairline">
+              {/* Mobile-first above-the-fold quick action */}
+              <div className="mt-5 flex flex-col gap-2.5 lg:hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    document
+                      .getElementById('onboarding-setup')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-accent-hover cursor-pointer"
+                >
+                  <span>ابدأ الآن — تجربة مجانية لـ 3 أدلة</span>
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => handleSubmit(e, true)}
+                  className="w-full rounded-lg border border-border-strong bg-surface px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-subtle cursor-pointer"
+                >
+                  جرّب مثالاً جاهزاً أولاً (بدون كتابة)
+                </button>
+              </div>
+
+              <dl className="mt-7 divide-y divide-border-hairline border-y border-border-hairline sm:mt-10">
                 <div className="flex items-start gap-4 py-4">
                   <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
                   <div>
@@ -90,7 +113,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 <div className="flex items-start gap-4 py-4">
                   <FolderGit2 className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
                   <div>
-                    <dt className="text-sm font-semibold text-ink">منظم مجلدات OneDrive وفاحص الروابط</dt>
+                    <dt className="text-sm font-semibold text-ink">منظم Google Drive وOneDrive وSway وفاحص الروابط</dt>
                     <dd className="mt-1 text-sm text-ink-secondary">
                       تسمية موحدة للملفات وتنبيه فوري لمشاكل صلاحيات المشاركة التي تمنع المشرف من فتح أدلتك.
                     </dd>
@@ -119,8 +142,9 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
           {/* Setup Form Surface */}
           <div className="flex items-center">
             <form
+              id="onboarding-setup"
               onSubmit={(e) => handleSubmit(e, false)}
-              className="w-full rounded-xl border border-border-hairline bg-surface p-6 sm:p-8"
+              className="w-full scroll-mt-4 rounded-xl border border-border-hairline bg-surface p-6 sm:p-8"
             >
               <h2 className="text-xl font-bold text-ink">إعداد مساحتك في دقيقة واحدة</h2>
               <p className="mt-1 text-sm text-ink-secondary">
@@ -146,7 +170,12 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                             : 'border-border-hairline bg-surface text-ink hover:border-border-strong'
                         }`}
                       >
-                        <div className="text-sm font-semibold">{meta.shortLabel}</div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold">{meta.shortLabel}</span>
+                          {selected ? (
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+                          ) : null}
+                        </div>
                         <div className="mt-1 text-xs leading-relaxed text-ink-secondary">
                           {meta.institutionHint}
                         </div>

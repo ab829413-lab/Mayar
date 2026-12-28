@@ -258,7 +258,7 @@ export const ActivationModal: React.FC<ActivationModalProps> = ({
               {!authUser ? (
                 <div className="rounded-lg bg-canvas p-3.5 text-xs leading-relaxed text-ink-secondary">
                   <p>
-                    سجّل دخولك بحساب Google أولاً حتى يرتبط الكود بحسابك للأبد ويعمل معك على الهاتف والحاسوب دون ضياع.
+                    لا نطلب كلمة مرورك ولا نخزّن بريدك الإلكتروني ولا نرسل لك أي إعلانات — تسجيل الدخول بـ Google يُستخدم فقط <strong>لحفظ تفعيلك للأبد</strong> على هاتفك وحاسوبك ومنع ضياع الكود.
                   </p>
                   <button
                     type="button"
