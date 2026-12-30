@@ -10,7 +10,7 @@ import {
   OFFICIAL_UNIQUE_RUBRIC_ROWS_COUNT,
   RUBRIC_REFLECTION_QUESTIONS,
 } from '../data/assessmentRubric';
-import { EvidenceType, MasteryLevel, SPECIALTIES, Track } from '../types';
+import { EvidenceType, MasteryLevel, SPECIALTIES, Track, getInstitutionPreset } from '../types';
 import {
   buildArtifactCode,
   buildFinalStatementRows,
@@ -62,7 +62,7 @@ test('official QRTA rubric accounts for all 38 indicators (26 rows + 2 merged + 
 });
 
 test('getMasteryDisplay returns QRTA labels for in-service and pre-service labels otherwise', () => {
-  assert.equal(getMasteryDisplay(MasteryLevel.NONE, Track.IN_SERVICE).label, 'لم يتحقق بعد');
+  assert.equal(getMasteryDisplay(MasteryLevel.NONE, Track.IN_SERVICE).label, 'لم يُقيَّم بعد');
   assert.equal(getMasteryDisplay(MasteryLevel.WORKING_TOWARDS, Track.IN_SERVICE).shortLabel, 'مبتدئ');
   assert.equal(getMasteryDisplay(MasteryLevel.WORKING_AT, Track.IN_SERVICE).shortLabel, 'متمكن');
   assert.equal(getMasteryDisplay(MasteryLevel.EXCEEDING, Track.IN_SERVICE).shortLabel, 'خبير');
@@ -109,23 +109,33 @@ test('buildArtifactCode generates standardized safe OneDrive filename code', () 
   assert.equal(code, '2.4.2_أوراق-عمل-التمايز_خ2');
 });
 
-test('validateEvidenceLink detects local paths, OneDrive, SharePoint, Google Drive, and YouTube', () => {
+test('validateEvidenceLink detects local paths, spoofed domains, and honest cloud providers', () => {
   assert.equal(validateEvidenceLink('').status, 'empty');
   assert.equal(validateEvidenceLink('C:\\Users\\salma\\lesson.docx').status, 'invalid');
   assert.equal(validateEvidenceLink('not-a-url').status, 'invalid');
   assert.equal(validateEvidenceLink('https://1drv.ms/b/s!abc123').status, 'ok');
+  assert.match(validateEvidenceLink('https://1drv.ms/b/s!abc123').message, /غير مؤكدة/);
+  assert.match(validateEvidenceLink('https://1drv.ms/b/s!abc123').actionTip, /متخفية|Incognito/);
   assert.equal(validateEvidenceLink('https://ju.sharepoint.com/:f:/s/folder').status, 'warning');
   assert.equal(validateEvidenceLink('https://drive.google.com/file/d/xyz/view?usp=sharing').status, 'ok');
   assert.equal(validateEvidenceLink('https://sway.cloud.microsoft/abc123').provider, 'sway');
   assert.equal(validateEvidenceLink('https://sway.office.com/abc123').status, 'warning');
   assert.equal(validateEvidenceLink('https://youtu.be/dQw4w9WgXcQ').provider, 'youtube');
+
+  // Spoofed domains must NEVER match trusted cloud providers
+  assert.equal(validateEvidenceLink('https://drive.google.com.evil.com/file?usp=sharing').provider, 'other');
+  assert.equal(validateEvidenceLink('https://evil-onedrive.live.com/view').provider, 'other');
+  assert.equal(validateEvidenceLink('https://sharepoint.com.attacker.net/:f:/s/x').provider, 'other');
+  assert.equal(validateEvidenceLink('https://notyoutube.com/watch?v=1').provider, 'other');
+  assert.equal(validateEvidenceLink('https://1drv.ms.fake.org/abc').provider, 'other');
 });
 
-test('checkPrivacyWarning flags Jordanian phone numbers, national IDs, and student names', () => {
+test('checkPrivacyWarning flags multiple phones, national IDs, and student names', () => {
   assert.equal(checkPrivacyWarning('خطة درس متمايزة لصف السادس دون أسماء').length, 0);
   assert.equal(checkPrivacyWarning('رقم ولي الأمر 0791234567 للتواصل').length, 1);
+  assert.equal(checkPrivacyWarning('الأرقام 0791234567 و0789876543').length, 2);
   assert.equal(checkPrivacyWarning('الرقم الوطني 9951234567').length, 1);
-  assert.equal(checkPrivacyWarning('الطالب أحمد خالد تحسنت درجاته').length, 1);
+  assert.equal(checkPrivacyWarning('الطالب أحمد خالد والرقم 0771112223').length, 2);
   assert.equal(checkPrivacyWarning('الطالب في الصف تفاعل مع النشاط').length, 0);
 });
 
@@ -214,11 +224,15 @@ test('exports generate valid OneDrive tree, Word HTML, and BOM CSV', () => {
   const stats = calculateProgressStats(STANDARDS, records);
   const rows = buildFinalStatementRows(ALL_INDICATORS, records);
 
-  const tree = generateOneDriveTreeText(STANDARDS, records, profile);
-  assert.match(tree, /1\.1\.1_مراجعة-الكسور_خ1\.pdf/);
+  const treeNoExt = generateOneDriveTreeText(STANDARDS, records, profile);
+  assert.match(treeNoExt, /1\.1\.1_مراجعة-الكسور_خ1(?!\.pdf)/);
+
+  const treePdf = generateOneDriveTreeText(STANDARDS, records, profile, 'pdf');
+  assert.match(treePdf, /1\.1\.1_مراجعة-الكسور_خ1\.pdf/);
 
   const html = generateWordHtmlReport(profile, rows, stats);
   assert.match(html, /dir="rtl"/);
+  assert.match(html, /بيان تنظيمي مقترح/);
   assert.match(html, /1\.1\.1_مراجعة-الكسور_خ1/);
   assert.match(html, /<a href="https:\/\/1drv\.ms\/b\/s!ok"/);
   assert.match(html, /فتح الدليل/);
@@ -250,4 +264,125 @@ test('exports generate valid OneDrive tree, Word HTML, and BOM CSV', () => {
   const csv = generateCsvReport(rows);
   assert.equal(csv.startsWith('\uFEFF'), true);
   assert.match(csv, /"1\.1\.1"/);
+
+  // CSV formula injection defense
+  const formulaRows = buildFinalStatementRows(ALL_INDICATORS, {
+    '1.1.1': {
+      mastery: MasteryLevel.WORKING_AT,
+      evidences: [
+        {
+          id: 'e-formula',
+          indicatorCode: '1.1.1',
+          title: '=SUM(A1:A2)',
+          type: EvidenceType.DOCUMENT,
+          experience: 1 as const,
+          date: '2026-10-14',
+          link: '',
+          artifactCode: '+CMD',
+          reflection: '@ALERT',
+        },
+      ],
+    },
+  });
+  const formulaCsv = generateCsvReport(formulaRows);
+  assert.match(formulaCsv, /"'\+CMD"/);
+  assert.match(formulaCsv, /"'@ALERT"/);
+
+  // calculateProgressStats must also scan ev.link for privacy leaks
+  const linkPrivStats = calculateProgressStats(STANDARDS, {
+    '1.1.1': {
+      mastery: MasteryLevel.WORKING_AT,
+      evidences: [
+        {
+          id: 'e-link-priv',
+          indicatorCode: '1.1.1',
+          title: 'دليل نظيف',
+          type: EvidenceType.DOCUMENT,
+          experience: 1 as const,
+          date: '2026-10-14',
+          link: 'https://drive.google.com/file/d/0791234567/view',
+          artifactCode: '1.1.1_دليل_خ1',
+          reflection: 'بدون أرقام شخصية',
+        },
+      ],
+    },
+  });
+  assert.equal(linkPrivStats.privacyWarningsCount, 1);
 });
+
+test('evidence presence NEVER silently promotes mastery from NONE to WORKING_TOWARDS', () => {
+  const unratedRecords = {
+    '1.1.1': {
+      mastery: MasteryLevel.NONE,
+      evidences: [
+        {
+          id: 'e-unrated',
+          indicatorCode: '1.1.1',
+          title: 'شاهد بدون تقييم إتقان',
+          type: EvidenceType.DOCUMENT,
+          experience: 1 as const,
+          date: '2026-10-14',
+          link: 'https://1drv.ms/b/s!ok',
+          artifactCode: '1.1.1_شاهد_خ1',
+          reflection: 'تأمل أولي',
+        },
+      ],
+    },
+  };
+
+  const stats = calculateProgressStats(STANDARDS, unratedRecords);
+  assert.equal(stats.coveredIndicators, 1);
+  assert.equal(stats.masteryCounts[MasteryLevel.NONE], 38);
+  assert.equal(stats.masteryCounts[MasteryLevel.WORKING_TOWARDS], 0);
+  assert.equal(stats.masteryCounts[MasteryLevel.WORKING_AT], 0);
+  assert.equal(stats.masteryCounts[MasteryLevel.EXCEEDING], 0);
+
+  const rowsPre = buildFinalStatementRows(ALL_INDICATORS, unratedRecords, Track.PRE_SERVICE);
+  const rowPre = rowsPre.find((r) => r.indicatorCode === '1.1.1');
+  assert.equal(rowPre?.mastery, MasteryLevel.NONE);
+  assert.equal(rowPre?.masteryLabel, 'لم يُقيَّم بعد');
+  assert.equal(rowPre?.evidenceCount, 1);
+
+  const rowsIn = buildFinalStatementRows(ALL_INDICATORS, unratedRecords, Track.IN_SERVICE);
+  const rowIn = rowsIn.find((r) => r.indicatorCode === '1.1.1');
+  assert.equal(rowIn?.mastery, MasteryLevel.NONE);
+  assert.equal(rowIn?.masteryLabel, 'لم يُقيَّم بعد');
+});
+
+test('institutionConfig overrides experience count/labels and distinguishes unverified presets', () => {
+  const customConfig = {
+    program: 'الدبلوم المهني — جامعة اليرموك',
+    experienceCount: 2 as const,
+    experiences: [
+      { number: 1 as const, label: 'التطبيق الأول', duration: '6 أسابيع' },
+      { number: 2 as const, label: 'التطبيق الثاني', duration: '8 أسابيع' },
+    ],
+    confirmed: true,
+  };
+
+  assert.deepEqual(getAllowedExperiences(Track.PRE_SERVICE, customConfig), [1, 2]);
+  assert.equal(
+    getExperienceOptionLabel(1, Track.PRE_SERVICE, customConfig),
+    'التطبيق الأول (6 أسابيع)'
+  );
+  assert.equal(
+    getExperienceOptionLabel(2, Track.PRE_SERVICE, customConfig),
+    'التطبيق الثاني (8 أسابيع)'
+  );
+
+  const oneExpConfig = {
+    ...customConfig,
+    experienceCount: 1 as const,
+    experiences: [{ number: 1 as const, label: 'ميداني موحّد', duration: '' }],
+  };
+  assert.deepEqual(getAllowedExperiences(Track.IN_SERVICE, oneExpConfig), [1]);
+  assert.equal(getExperienceOptionLabel(1, Track.IN_SERVICE, oneExpConfig), 'ميداني موحّد');
+
+  assert.equal(getInstitutionPreset('الجامعة الأردنية').verified, true);
+  assert.equal(getInstitutionPreset('أكاديمية الملكة رانيا لتدريب المعلمين').verified, true);
+  assert.equal(getInstitutionPreset('جامعة اليرموك').verified, false);
+  assert.equal(getInstitutionPreset('الجامعة الهاشمية').verified, false);
+  assert.equal(getInstitutionPreset('جامعة مؤتة').verified, false);
+  assert.equal(getInstitutionPreset('جامعة أخرى غير مدرجة').verified, false);
+});
+

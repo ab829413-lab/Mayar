@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   CLOUD_LIMITS,
+  CloudValidationError,
   buildPortfolioStateFromCloud,
   checklistMapToDoneArray,
   doneArrayToChecklistMap,
+  getLocalDateString,
   indicatorCodeToKey,
   isLocalPortfolioNonEmpty,
+  isValidCalendarDate,
   isValidFirestoreId,
-  sanitizeDateString,
+  parseValidDateOrNull,
   sanitizeEvidencePayload,
   sanitizeMastery,
   sanitizeProfilePayload,
@@ -31,31 +34,52 @@ describe('cloudSync utilities', () => {
     assert.equal(isValidFirestoreId('a'.repeat(129)), false);
   });
 
-  it('sanitizes profile payloads and enforces allowlisted checklist items without PII', () => {
+  it('validates real Gregorian calendar dates and formats local dates', () => {
+    assert.equal(isValidCalendarDate('2026-12-24'), true);
+    assert.equal(isValidCalendarDate('2024-02-29'), true); // leap year
+    assert.equal(isValidCalendarDate('2025-02-29'), false); // non-leap year
+    assert.equal(isValidCalendarDate('2026-02-31'), false);
+    assert.equal(isValidCalendarDate('2026-99-99'), false);
+    assert.equal(isValidCalendarDate('2026/12/24'), false);
+    assert.equal(parseValidDateOrNull('2026-02-31'), null);
+    assert.equal(parseValidDateOrNull('2026-10-15'), '2026-10-15');
+
+    const localStr = getLocalDateString(new Date(2026, 0, 5)); // Jan 5, 2026 local
+    assert.equal(localStr, '2026-01-05');
+  });
+
+  it('rejects over-limit profile payloads instead of silently truncating', () => {
+    assert.throws(
+      () =>
+        sanitizeProfilePayload(
+          'uid-123',
+          {
+            name: 'أ'.repeat(CLOUD_LIMITS.NAME_MAX + 1),
+            track: Track.IN_SERVICE,
+            specialty: 'الرياضيات',
+            institution: 'أكاديمية الملكة رانيا لتدريب المعلمين',
+            cohort: '2026/2027',
+            onboarded: true,
+          },
+          {}
+        ),
+      CloudValidationError
+    );
+
     const payload = sanitizeProfilePayload(
       'uid-123',
       {
-        name: 'أ'.repeat(200),
+        name: '  سارة  ',
         track: Track.IN_SERVICE,
         specialty: '  الرياضيات  ',
-        institution: '',
-        cohort: '2026/2027-EXTRA'.repeat(5),
+        institution: 'أكاديمية الملكة رانيا لتدريب المعلمين',
+        cohort: '2026/2027',
         onboarded: true,
       },
-      {
-        'od-1': true,
-        'od-4': true,
-        'od-999': true,
-        'od-2': false,
-      }
+      { 'od-1': true, 'od-4': true, 'od-999': true, 'od-2': false }
     );
-
-    assert.equal(payload.ownerId, 'uid-123');
-    assert.equal(payload.name.length, CLOUD_LIMITS.NAME_MAX);
-    assert.equal(payload.track, Track.IN_SERVICE);
+    assert.equal(payload.name, 'سارة');
     assert.equal(payload.specialty, 'الرياضيات');
-    assert.equal(payload.institution, 'الجامعة الأردنية');
-    assert.equal(payload.cohort.length, CLOUD_LIMITS.COHORT_MAX);
     assert.deepEqual(payload.checklistDone, ['od-1', 'od-4']);
     assert.equal('email' in payload, false);
     assert.equal('phone' in payload, false);
@@ -67,34 +91,56 @@ describe('cloudSync utilities', () => {
     assert.deepEqual(checklistMapToDoneArray(map), ['od-2', 'od-6']);
   });
 
-  it('sanitizes evidence payloads, dates, experiences, and field length bounds', () => {
-    assert.equal(sanitizeDateString('2026-12-24'), '2026-12-24');
-    assert.match(sanitizeDateString('not-a-date'), /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
+  it('rejects over-limit evidence text and impossible calendar dates strictly', () => {
+    assert.throws(
+      () =>
+        sanitizeEvidencePayload('uid-1', {
+          id: 'ev-1',
+          indicatorCode: '2.4.2',
+          title: 'خ'.repeat(CLOUD_LIMITS.TITLE_MAX + 1),
+          type: EvidenceType.DOCUMENT,
+          experience: 1,
+          date: '2026-10-10',
+          link: '',
+          artifactCode: '2.4.2_دليل_خ1',
+          reflection: 'تأمل',
+        }),
+      CloudValidationError
+    );
 
-    const sanitized = sanitizeEvidencePayload('uid-1', {
+    assert.throws(
+      () =>
+        sanitizeEvidencePayload('uid-1', {
+          id: 'ev-1',
+          indicatorCode: '2.4.2',
+          title: 'عنوان صحيح',
+          type: EvidenceType.DOCUMENT,
+          experience: 1,
+          date: '2026-02-31',
+          link: '',
+          artifactCode: '2.4.2_دليل_خ1',
+          reflection: 'تأمل',
+        }),
+      CloudValidationError
+    );
+
+    const valid = sanitizeEvidencePayload('uid-1', {
       id: 'ev-1',
-      indicatorCode: 'invalid',
-      title: 'خ'.repeat(250),
-      type: 'unknown' as EvidenceType,
-      experience: 9 as unknown as 1,
-      date: '2026/99/99',
+      indicatorCode: '2.4.2',
+      title: 'خطة درس',
+      type: EvidenceType.LESSON_PLAN,
+      experience: 2,
+      date: '2026-11-05',
       link: 'https://onedrive.live.com/test',
-      artifactCode: '',
-      reflection: '',
-      mentorFeedback: 'ملاحظة'.repeat(250),
+      artifactCode: '2.4.2_خطة-درس_خ2',
+      reflection: 'شرح واضح ومختصر',
+      mentorFeedback: 'ملاحظة الموجه',
     });
-
-    assert.equal(sanitized.indicatorCode, '2.4.2');
-    assert.equal(sanitized.title.length, CLOUD_LIMITS.TITLE_MAX);
-    assert.equal(sanitized.type, EvidenceType.DOCUMENT);
-    assert.equal(sanitized.experience, 1);
-    assert.match(sanitized.date, /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
-    assert.equal(sanitized.artifactCode, '2.4.2_دليل_خ1');
-    assert.equal(sanitized.reflection, '—');
-    assert.equal(sanitized.mentorFeedback.length, CLOUD_LIMITS.MENTOR_FEEDBACK_MAX);
+    assert.equal(valid.date, '2026-11-05');
+    assert.equal(valid.experience, 2);
   });
 
-  it('builds sorted PortfolioState from cloud snapshots cleanly', () => {
+  it('builds sorted PortfolioState from cloud snapshots and respects tombstones', () => {
     const rebuilt = buildPortfolioStateFromCloud(
       {
         name: 'سلمى',
@@ -106,7 +152,7 @@ describe('cloudSync utilities', () => {
         checklistDone: ['od-1', 'od-3'],
       },
       [
-        { indicatorCode: '2.4.2', mastery: MasteryLevel.EXCEEDING },
+        { indicatorCode: '2.4.2', mastery: MasteryLevel.EXCEEDING, updatedAtMs: 5000 },
         { indicatorCode: 'bad', mastery: MasteryLevel.EXCEEDING },
       ],
       [
@@ -120,6 +166,7 @@ describe('cloudSync utilities', () => {
           link: '',
           artifactCode: '2.4.2_تقييم_خ2',
           reflection: 'تأمل 2',
+          updatedAtMs: 2000,
         },
         {
           id: 'ev-a',
@@ -132,8 +179,22 @@ describe('cloudSync utilities', () => {
           artifactCode: '2.4.2_تخطيط_خ1',
           reflection: 'تأمل 1',
           mentorFeedback: 'ممتاز',
+          updatedAtMs: 3000,
         },
-      ]
+        {
+          id: 'ev-deleted',
+          indicatorCode: '2.4.2',
+          title: 'محذوف',
+          type: EvidenceType.DOCUMENT,
+          experience: 1,
+          date: '2026-10-01',
+          link: '',
+          artifactCode: '2.4.2_محذوف_خ1',
+          reflection: '—',
+          updatedAtMs: 1000,
+        },
+      ],
+      [{ id: 'ev-deleted', indicatorCode: '2.4.2', deletedAt: 4000 }]
     );
 
     assert.equal(rebuilt.profile.specialty, 'العلوم');

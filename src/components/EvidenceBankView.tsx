@@ -12,11 +12,13 @@ import {
 
 interface EvidenceBankViewProps {
   profile: UserProfile;
+  embedded?: boolean;
   onUseIdea: (idea: BankEvidenceIdea) => void;
 }
 
 export const EvidenceBankView: React.FC<EvidenceBankViewProps> = ({
   profile,
+  embedded = false,
   onUseIdea,
 }) => {
   const [query, setQuery] = useState('');
@@ -82,18 +84,25 @@ export const EvidenceBankView: React.FC<EvidenceBankViewProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
-      <div className="border-b border-border-hairline pb-5">
-        <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-[28px]">
-          بنك الأدلة العملية حسب التخصص
-        </h1>
-        <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-ink-secondary">
-          إجابات عملية موثّقة على السؤال الأكثر تكراراً: «شو الدليل المناسب لكل معيار؟». اختر تخصصك أو نوع الدليل، ثم اضغط «إضافة إلى ملفي» لتخصيص الفكرة بعملك الحقيقي.
-        </p>
+    <div className={embedded ? '' : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8'}>
+      {!embedded ? (
+        <div className="border-b border-border-hairline pb-5">
+          <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-[28px]">
+            بنك أفكار الشواهد
+          </h1>
+          <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-ink-secondary">
+            أفكار إرشادية تساعدك على اختيار شاهد مناسب من صفك — وليست قائمة مغلقة أو متطلباً رسمياً.
+          </p>
+        </div>
+      ) : null}
+
+      <div className={`${embedded ? '' : 'mt-4'} rounded-xl border border-accent/20 bg-accent-soft/60 px-4 py-3 text-xs leading-relaxed text-ink`}>
+        <strong className="font-bold text-accent">ملاحظة مهمة حول التغطية: </strong>
+        يحتوي البنك على <strong>45 فكرة عامة</strong> لجميع التخصصات، و<strong>5 أمثلة متخصصة فقط</strong> لكل تخصص من التخصصات الـ12 (وليست تغطية تخصصية كاملة لجميع المؤشرات الـ38). جميع العناصر أفكار مقترحة فقط ولا تُحفظ تلقائياً كشواهد؛ عند اختيارها ستُفتح نافذة النموذج لتكتب تفاصيل ممارستك الفعلية.
       </div>
 
       {/* Filters */}
-      <div className="mt-5 grid grid-cols-1 gap-3 rounded-xl border border-border-hairline bg-surface p-4 md:grid-cols-4">
+      <div className="mt-4 grid grid-cols-1 gap-3 rounded-xl border border-border-hairline bg-surface p-4 md:grid-cols-4">
         <div className="relative md:col-span-2">
           <Search
             className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-ink-muted"
@@ -103,9 +112,9 @@ export const EvidenceBankView: React.FC<EvidenceBankViewProps> = ({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            aria-label="ابحث في بنك الأدلة"
-            placeholder="ابحث عن دليل أو مؤشر (مثال: بطاقات خروج، تمايز، 1.2.1)..."
-            className="w-full rounded-lg border border-border-strong bg-canvas py-2.5 pr-9 pl-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:bg-surface"
+            aria-label="ابحث في بنك أفكار الشواهد"
+            placeholder="ابحث عن فكرة أو مؤشر (مثال: بطاقات خروج، تمايز، 1.2.1)..."
+            className="min-h-[44px] w-full rounded-lg border border-border-strong bg-canvas py-2.5 pr-9 pl-3 text-sm text-ink placeholder:text-ink-muted focus:border-accent focus:bg-surface"
           />
         </div>
 
@@ -115,7 +124,7 @@ export const EvidenceBankView: React.FC<EvidenceBankViewProps> = ({
             id="bank-specialty"
             value={specialtyFilter}
             onChange={(e) => setSpecialtyFilter(e.target.value)}
-            className="w-full rounded-lg border border-border-strong bg-surface px-3 py-2.5 text-sm text-ink"
+            className="min-h-[44px] w-full rounded-lg border border-border-strong bg-surface px-3 py-2.5 text-sm text-ink"
           >
             <option value="all">جميع التخصصات</option>
             {SPECIALTIES.map((sp) => (
@@ -132,9 +141,9 @@ export const EvidenceBankView: React.FC<EvidenceBankViewProps> = ({
             id="bank-type"
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as EvidenceType | 'all')}
-            className="w-full rounded-lg border border-border-strong bg-surface px-3 py-2.5 text-sm text-ink"
+            className="min-h-[44px] w-full rounded-lg border border-border-strong bg-surface px-3 py-2.5 text-sm text-ink"
           >
-            <option value="all">جميع أنواع الأدلة</option>
+            <option value="all">جميع أنواع الشواهد</option>
             {Object.entries(EVIDENCE_TYPE_LABELS).map(([k, label]) => (
               <option key={k} value={k}>
                 {label}
@@ -146,14 +155,14 @@ export const EvidenceBankView: React.FC<EvidenceBankViewProps> = ({
 
       {/* Standard Filter Strip */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 overflow-x-auto rounded-lg bg-subtle p-1">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           <button
             type="button"
             onClick={() => setStandardFilter('all')}
-            className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+            className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
               standardFilter === 'all'
-                ? 'bg-surface text-ink font-semibold shadow-xs'
-                : 'text-ink-secondary hover:text-ink'
+                ? 'border-accent bg-accent text-white'
+                : 'border-border-hairline bg-surface text-ink-secondary hover:text-ink'
             }`}
           >
             كل المعايير
@@ -163,10 +172,10 @@ export const EvidenceBankView: React.FC<EvidenceBankViewProps> = ({
               key={std.id}
               type="button"
               onClick={() => setStandardFilter(std.id)}
-              className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                 standardFilter === std.id
-                  ? 'bg-surface text-accent font-semibold shadow-xs'
-                  : 'text-ink-secondary hover:text-ink'
+                  ? 'border-accent bg-accent text-white'
+                  : 'border-border-hairline bg-surface text-ink-secondary hover:text-ink'
               }`}
             >
               {std.shortTitle}
@@ -175,7 +184,7 @@ export const EvidenceBankView: React.FC<EvidenceBankViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex items-center gap-2 text-xs font-medium text-ink-secondary cursor-pointer select-none">
+          <label className="inline-flex min-h-[36px] items-center gap-2 text-xs font-medium text-ink-secondary cursor-pointer select-none">
             <input
               type="checkbox"
               checked={onlySpecialized}
@@ -185,48 +194,48 @@ export const EvidenceBankView: React.FC<EvidenceBankViewProps> = ({
             <span>مقترحات مخصصة للتخصص فقط</span>
           </label>
           <p className="text-xs text-ink-muted tabular-nums">
-            عرض {filteredIdeas.length} مقترح ({specializedCount} مخصص للتخصص)
+            عرض {filteredIdeas.length} فكرة ({specializedCount} مخصصة)
           </p>
         </div>
       </div>
 
       {/* Results Grid */}
       {filteredIdeas.length === 0 ? (
-        <div className="mt-6 rounded-xl border border-border-hairline bg-surface px-6 py-12 text-center">
-          <p className="text-sm font-semibold text-ink">لا توجد مقترحات تطابق خيارات التصفية</p>
-          <p className="mt-1 text-xs text-ink-secondary">
+        <div className="mt-5 rounded-xl border border-border-hairline bg-surface px-6 py-12 text-center">
+          <p className="text-base font-bold text-ink">لا توجد أفكار تطابق خيارات التصفية</p>
+          <p className="mt-1 text-sm text-ink-secondary">
             عدّل البحث أو اختر «جميع التخصصات» لإظهار كامل البنك.
           </p>
           <button
             type="button"
             onClick={resetFilters}
-            className="mt-4 rounded-lg border border-border-strong bg-surface px-4 py-2 text-xs font-semibold text-ink hover:bg-subtle cursor-pointer"
+            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-lg border border-border-strong bg-surface px-4 py-2 text-sm font-semibold text-ink hover:bg-subtle cursor-pointer"
           >
             إعادة ضبط التصفية
           </button>
         </div>
       ) : (
-        <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {filteredIdeas.map((idea) => {
             const ind = INDICATOR_MAP[idea.indicatorCode];
             const isSpecialized = !idea.specialties.includes('all');
             return (
               <article
                 key={idea.id}
-                className="flex flex-col justify-between rounded-xl border border-border-hairline bg-surface p-5"
+                className="flex flex-col justify-between rounded-xl border border-border-hairline bg-surface p-4 sm:p-5"
               >
                 <div>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                    <span className="font-mono font-semibold text-accent tabular-nums">
+                    <bdi dir="ltr" className="font-mono font-bold text-accent tabular-nums">
                       {idea.indicatorCode}
-                    </span>
+                    </bdi>
                     <span aria-hidden="true">·</span>
                     <span>{EVIDENCE_TYPE_LABELS[idea.type]}</span>
                     {isSpecialized ? (
                       <>
                         <span aria-hidden="true">·</span>
                         <span className="font-semibold text-accent">
-                          مخصص: {idea.specialties[0]}
+                          {idea.specialties[0]}
                         </span>
                       </>
                     ) : null}
@@ -234,29 +243,29 @@ export const EvidenceBankView: React.FC<EvidenceBankViewProps> = ({
                   <h2 className="mt-2 text-base font-bold leading-snug text-ink">
                     {idea.title}
                   </h2>
-                  <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
+                  <p className="mt-2 text-xs leading-relaxed text-ink-secondary sm:text-sm">
                     {idea.description}
                   </p>
                   {ind ? (
-                    <p className="mt-3 border-t border-border-hairline pt-2.5 text-xs leading-relaxed text-ink-muted">
-                      <span className="font-semibold text-ink-secondary">المؤشر: </span>
-                      {ind.text}
-                    </p>
+                    <div className="mt-3 rounded-lg bg-canvas p-2.5 text-xs leading-relaxed text-ink-secondary">
+                      <p className="font-bold text-ink">سبب ارتباطه بالمؤشر {idea.indicatorCode}:</p>
+                      <p className="mt-0.5">{ind.whatAssessorLooksFor}</p>
+                    </div>
                   ) : null}
-                  <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">
+                  <p className="mt-2 text-xs leading-relaxed text-ink-muted">
                     <span className="font-semibold text-ink-secondary">تنبيه الخصوصية: </span>
                     {idea.privacyTip}
                   </p>
                 </div>
 
-                <div className="mt-4 pt-2">
+                <div className="mt-4 pt-1">
                   <button
                     type="button"
                     onClick={() => onUseIdea(idea)}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-accent px-3 py-2 text-xs font-semibold text-accent transition-colors hover:bg-accent-soft cursor-pointer"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-accent bg-surface px-3 py-2 text-xs font-bold text-accent transition-colors hover:bg-accent-soft sm:text-sm cursor-pointer"
                   >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>إضافة إلى ملفي</span>
+                    <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>استخدم الفكرة في إضافة شاهد</span>
                   </button>
                 </div>
               </article>

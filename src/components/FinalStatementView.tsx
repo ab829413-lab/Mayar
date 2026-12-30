@@ -26,6 +26,8 @@ import {
 } from '../utils/portfolio';
 import { triggerFileDownload } from '../utils/storage';
 
+type StatementTab = 'preview' | 'review' | 'export';
+
 interface FinalStatementViewProps {
   profile: UserProfile;
   records: Record<string, IndicatorRecord>;
@@ -34,6 +36,7 @@ interface FinalStatementViewProps {
   onRequireActivation?: (reason: string) => void;
   onJumpToIndicator: (code: string) => void;
   onNotify: (msg: string) => void;
+  onBackToProfile?: () => void;
 }
 
 export const FinalStatementView: React.FC<FinalStatementViewProps> = ({
@@ -44,8 +47,10 @@ export const FinalStatementView: React.FC<FinalStatementViewProps> = ({
   onRequireActivation,
   onJumpToIndicator,
   onNotify,
+  onBackToProfile,
 }) => {
   const [onlyCovered, setOnlyCovered] = useState(false);
+  const [activeSubTab, setActiveSubTab] = useState<StatementTab>('preview');
 
   const ensureActivated = (): boolean => {
     if (isActivated || !onRequireActivation) return true;
@@ -64,6 +69,18 @@ export const FinalStatementView: React.FC<FinalStatementViewProps> = ({
     () => (onlyCovered ? allRows.filter((r) => r.evidenceCount > 0) : allRows),
     [allRows, onlyCovered]
   );
+
+  const experiencesUsed = useMemo(() => {
+    const used = new Set<number>();
+    for (const rec of Object.values(records)) {
+      for (const ev of rec.evidences) {
+        used.add(ev.experience);
+      }
+    }
+    return used.size;
+  }, [records]);
+
+  const reviewWarnings = stats.linkIssuesCount + stats.privacyWarningsCount;
 
   const handleExportWord = () => {
     if (!ensureActivated()) return;
@@ -106,78 +123,187 @@ export const FinalStatementView: React.FC<FinalStatementViewProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
-      {/* Header & Export Actions */}
-      <div className="no-print flex flex-wrap items-end justify-between gap-4 border-b border-border-hairline pb-5">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-[28px]">
-            البيان الختامي بتحقق معايير المعلمين
-          </h1>
-          <p className="mt-1.5 max-w-2xl text-sm text-ink-secondary">
-            جدول رسمي جاهز للإرفاق في نهاية ملف الإنجاز الإلكتروني: يربط كل مؤشر برمز الدليل، رابط الملف، والتعليق التأملي الخاص بك دون أي اختلاق.
-          </p>
-        </div>
+    <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:py-8">
+      {onBackToProfile ? (
+        <button
+          type="button"
+          onClick={onBackToProfile}
+          className="no-print mb-3 inline-flex min-h-[40px] items-center gap-1.5 text-sm font-bold text-accent md:hidden cursor-pointer"
+        >
+          <span>← العودة إلى ملفي</span>
+        </button>
+      ) : null}
 
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Header */}
+      <div className="no-print border-b border-border-hairline pb-5">
+        <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-[28px]">
+          البيان الختامي
+        </h1>
+        <p className="mt-1.5 max-w-2xl text-sm text-ink-secondary">
+          بيان تنظيمي مقترح يربط كل مؤشر بشواهدك وروابطك وتأملك جاهزاً للتصدير أو الطباعة.
+        </p>
+
+        {/* Summary Card before Export */}
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-xl border border-border-hairline bg-surface p-3.5">
+            <div className="text-xs text-ink-muted">الشواهد</div>
+            <div className="mt-0.5 text-xl font-bold tabular-nums text-ink">
+              {stats.totalEvidences}
+            </div>
+          </div>
+          <div className="rounded-xl border border-border-hairline bg-surface p-3.5">
+            <div className="text-xs text-ink-muted">مؤشرات وُثّقت لها شواهد</div>
+            <div className="mt-0.5 text-xl font-bold tabular-nums text-accent">
+              {stats.coveredIndicators} من {stats.totalIndicators}
+            </div>
+          </div>
+          <div className="rounded-xl border border-border-hairline bg-surface p-3.5">
+            <div className="text-xs text-ink-muted">الخبرات المستخدمة</div>
+            <div className="mt-0.5 text-xl font-bold tabular-nums text-ink">
+              {experiencesUsed}
+            </div>
+          </div>
+          <div className="rounded-xl border border-border-hairline bg-surface p-3.5">
+            <div className="text-xs text-ink-muted">ملاحظات للمراجعة</div>
+            <div
+              className={`mt-0.5 text-xl font-bold tabular-nums ${
+                reviewWarnings > 0 ? 'text-warn' : 'text-ok'
+              }`}
+            >
+              {reviewWarnings}
+            </div>
+          </div>
+        </div>
+        <p className="mt-3 text-xs leading-relaxed text-ink-muted">
+          نسبة التوثيق تعكس وجود شواهد مسجّلة فقط ولا تعني تحقق الإتقان أو جودة الأداء أو قبول المشرف؛ يُحفظ مستوى الإتقان كتقييم ذاتي مستقل تختاره بنفسك.
+        </p>
+      </div>
+
+      {/* 3 Clean Tabs */}
+      <div
+        role="tablist"
+        aria-label="أقسام البيان الختامي"
+        className="no-print mt-4 grid grid-cols-3 gap-1.5 rounded-xl border border-border-hairline bg-subtle p-1"
+      >
+        {(
+          [
+            ['preview', 'معاينة البيان'],
+            ['review', 'مراجعة البيانات'],
+            ['export', 'تصدير أو طباعة'],
+          ] as Array<[StatementTab, string]>
+        ).map(([id, label]) => {
+          const active = activeSubTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveSubTab(id)}
+              className={`min-h-[44px] rounded-lg px-2 py-2 text-xs font-semibold sm:text-sm cursor-pointer ${
+                active
+                  ? 'border border-border-hairline bg-surface font-bold text-accent shadow-xs'
+                  : 'border border-transparent text-ink-secondary hover:text-ink'
+              }`}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Immediate Export Panel when Export Tab is Active */}
+      {activeSubTab === 'export' ? (
+        <section
+          aria-label="خيارات تصدير وطباعة البيان الختامي"
+          className="no-print mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2"
+        >
           <button
             type="button"
             onClick={handleExportWord}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent-hover cursor-pointer sm:text-sm"
+            className="flex min-h-[72px] w-full flex-col items-start justify-center rounded-xl bg-accent px-5 py-3.5 text-right text-white transition-colors hover:bg-accent-hover cursor-pointer"
           >
-            <FileText className="h-4 w-4" aria-hidden="true" />
-            <span>تصدير Word</span>
+            <span className="inline-flex items-center gap-2 text-base font-bold">
+              <FileText className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span>تصدير Word (.doc)</span>
+            </span>
+            <span className="mt-1 text-xs opacity-90">
+              مناسب للتعديل والطباعة والإرفاق في مجلد البيان الختامي.
+            </span>
           </button>
+
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-strong bg-surface px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-subtle cursor-pointer sm:text-sm"
+            className="flex min-h-[72px] w-full flex-col items-start justify-center rounded-xl border border-border-strong bg-surface px-5 py-3.5 text-right text-ink transition-colors hover:bg-canvas cursor-pointer"
           >
-            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
-            <span>تصدير Excel</span>
+            <span className="inline-flex items-center gap-2 text-base font-bold">
+              <FileSpreadsheet className="h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
+              <span>تصدير Excel (CSV)</span>
+            </span>
+            <span className="mt-1 text-xs text-ink-secondary">
+              جدول منظم متوافق مع Microsoft Excel العربي.
+            </span>
           </button>
-          <button
-            type="button"
-            onClick={handleCopyText}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-strong bg-surface px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-subtle cursor-pointer sm:text-sm"
-          >
-            <Copy className="h-4 w-4" aria-hidden="true" />
-            <span>نسخ النص</span>
-          </button>
+
           <button
             type="button"
             onClick={() => {
               if (!ensureActivated()) return;
               window.print();
             }}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-strong bg-surface px-3.5 py-2 text-xs font-medium text-ink transition-colors hover:bg-subtle cursor-pointer sm:text-sm"
+            className="flex min-h-[72px] w-full flex-col items-start justify-center rounded-xl border border-border-strong bg-surface px-5 py-3.5 text-right text-ink transition-colors hover:bg-canvas cursor-pointer"
           >
-            <Printer className="h-4 w-4" aria-hidden="true" />
-            <span>طباعة / PDF</span>
+            <span className="inline-flex items-center gap-2 text-base font-bold">
+              <Printer className="h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
+              <span>طباعة / حفظ PDF</span>
+            </span>
+            <span className="mt-1 text-xs text-ink-secondary">
+              يطبع البيان مباشرة أو يحفظه كملف PDF من متصفحك.
+            </span>
           </button>
-        </div>
-      </div>
+
+          <button
+            type="button"
+            onClick={handleCopyText}
+            className="flex min-h-[72px] w-full flex-col items-start justify-center rounded-xl border border-border-strong bg-surface px-5 py-3.5 text-right text-ink transition-colors hover:bg-canvas cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2 text-base font-bold">
+              <Copy className="h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
+              <span>نسخ الملخص كنص</span>
+            </span>
+            <span className="mt-1 text-xs text-ink-secondary">
+              ينسخ قائمة الشواهد المغطّاة للصق السريع في Word أو Sway.
+            </span>
+          </button>
+        </section>
+      ) : null}
 
       {/* Print-only Cover Info */}
       <div className="hidden print-only mb-4 border-b border-border-strong pb-3">
-        <h1 className="text-xl font-bold text-ink">البيان الختامي بتحقق معايير المعلمين</h1>
+        <h1 className="text-xl font-bold text-ink">بيان تنظيمي مقترح بتحقق معايير المعلمين</h1>
         <p className="mt-1 text-xs text-ink-secondary">
           الاسم: {profile.name || '—'} · المسار: {TRACK_META[profile.track].label} · التخصص:{' '}
           {profile.specialty} · الجهة: {profile.institution}
         </p>
         <p className="mt-1 text-xs text-ink-secondary">
-          نسبة التغطية: {stats.coveredIndicators} من {stats.totalIndicators} مؤشرًا ({stats.percentCovered}%) · إجمالي الأدلة: {stats.totalEvidences}
+          المؤشرات التي وُثّقت لها شواهد: {stats.coveredIndicators} من {stats.totalIndicators} مؤشرًا ({stats.percentCovered}%) · إجمالي الأدلة: {stats.totalEvidences}
         </p>
       </div>
 
-      {/* Filter & Summary Row */}
-      <div className="no-print mt-5 flex flex-wrap items-center justify-between gap-3">
+      {/* Filter & Summary Row (Preview tab or print) */}
+      <div
+        className={`${
+          activeSubTab === 'preview' ? 'flex' : 'hidden print-only'
+        } no-print mt-5 flex-wrap items-center justify-between gap-3`}
+      >
         <div className="flex items-center gap-1 rounded-lg bg-subtle p-1">
           <button
             type="button"
             onClick={() => setOnlyCovered(false)}
-            className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+            className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
               !onlyCovered
-                ? 'bg-surface text-ink font-semibold shadow-xs'
+                ? 'bg-surface text-ink font-bold shadow-xs'
                 : 'text-ink-secondary hover:text-ink'
             }`}
           >
@@ -186,13 +312,13 @@ export const FinalStatementView: React.FC<FinalStatementViewProps> = ({
           <button
             type="button"
             onClick={() => setOnlyCovered(true)}
-            className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+            className={`min-h-[40px] shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
               onlyCovered
-                ? 'bg-surface text-accent font-semibold shadow-xs'
+                ? 'bg-surface text-accent font-bold shadow-xs'
                 : 'text-ink-secondary hover:text-ink'
             }`}
           >
-            المغطّاة بأدلة فقط ({stats.coveredIndicators})
+            المغطّاة فقط ({stats.coveredIndicators})
           </button>
         </div>
 
@@ -201,13 +327,17 @@ export const FinalStatementView: React.FC<FinalStatementViewProps> = ({
         </p>
       </div>
 
-      {/* Official Table */}
-      <div className="print-table-wrap mt-4 overflow-x-auto rounded-xl border border-border-hairline bg-surface">
+      {/* Official Table (Preview tab & Print) */}
+      <div
+        className={`print-table-wrap mt-4 overflow-x-auto rounded-xl border border-border-hairline bg-surface ${
+          activeSubTab === 'preview' ? 'block' : 'hidden print-only'
+        }`}
+      >
         {rows.length === 0 ? (
           <div className="px-6 py-12 text-center">
             <p className="text-sm font-semibold text-ink">لا توجد مؤشرات مغطّاة بأدلة بعد</p>
             <p className="mt-1 text-xs text-ink-secondary">
-              انتقل إلى «خريطة المعايير» أو «بنك الأدلة» وأضف أول دليل حقيقي من صفّك.
+              انتقل إلى «خريطة المعايير» أو «بنك الأفكار» وأضف أول شاهد من صفك.
             </p>
           </div>
         ) : (
@@ -300,62 +430,66 @@ export const FinalStatementView: React.FC<FinalStatementViewProps> = ({
         )}
       </div>
 
-      {/* Bottom tip */}
-      <div className="no-print mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-hairline bg-surface p-4 text-xs text-ink-secondary">
-        <p className="max-w-3xl leading-relaxed">
-          نصيحة قبل التسليم: ملف Word المُصدَّر يحتوي الآن على <span className="font-semibold text-ink">روابط تشعبية قابلة للنقر مباشرة</span> نحو أدلتك على OneDrive / Drive؛ أرفقه في مجلد <span className="font-semibold text-ink">00_الغلاف_والبيان_الختامي</span> وتأكد من اختبار الروابط من نافذة تصفح خفي أو حساب آخر قبل الإرسال. بصيغة <bdi dir="ltr" className="font-mono">.doc</bdi> متوافقة مع Microsoft Word (يمكنك حفظه كـ <bdi dir="ltr" className="font-mono">.docx</bdi> وتنسيق الجداول الطويلة في صفحات مستقلة).
-        </p>
-        <button
-          type="button"
-          onClick={handleExportWord}
-          className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-accent hover:underline cursor-pointer"
-        >
-          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>تنزيل نسخة Word الآن</span>
-        </button>
-      </div>
-
-      {/* Compact pre-submission quality check */}
-      <section
-        aria-label="فحص جاهزية الأدلة قبل التسليم"
-        className="no-print mt-4 rounded-xl border border-border-hairline bg-surface p-4 text-xs"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-ink">فحص سريع قبل تسليم ملف الإنجاز</h2>
-          <span className={stats.linkIssuesCount > 0 ? 'font-semibold text-warn' : 'font-semibold text-ok'}>
-            {stats.linkIssuesCount > 0
-              ? `يوجد ${stats.linkIssuesCount} دليل بدون رابط سحابي صالح`
-              : 'كل الروابط المضافة بصيغة صالحة'}
-          </span>
+      {/* Bottom tip (Export tab) */}
+      {activeSubTab === 'export' ? (
+        <div className="no-print mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-hairline bg-surface p-4 text-xs text-ink-secondary">
+          <p className="max-w-3xl leading-relaxed">
+            نصيحة قبل التسليم: ملف Word المُصدَّر يحتوي على <span className="font-semibold text-ink">روابط تشعبية قابلة للنقر مباشرة</span> نحو أدلتك على OneDrive / Drive؛ أرفقه في مجلد <span className="font-semibold text-ink">00_الغلاف_والبيان_الختامي</span> وتأكد من اختبار الروابط من نافذة تصفح خفي قبل الإرسال.
+          </p>
+          <button
+            type="button"
+            onClick={handleExportWord}
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 font-semibold text-accent hover:underline cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>تنزيل نسخة Word الآن</span>
+          </button>
         </div>
-        <ul className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3 text-ink-secondary">
-          {stats.byStandard.map((st) => (
-            <li key={st.id} className="rounded-lg bg-canvas px-3 py-2 flex items-center justify-between gap-2">
-              <span className="font-semibold text-ink">{st.shortTitle}</span>
-              <span className="tabular-nums text-ink-muted">
-                {st.covered}/{st.total} مغطّى
+      ) : null}
+
+      {/* Compact pre-submission quality check (Review tab) */}
+      {activeSubTab === 'review' ? (
+        <>
+          <section
+            aria-label="فحص جاهزية الأدلة قبل التسليم"
+            className="no-print mt-4 rounded-xl border border-border-hairline bg-surface p-4 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-ink">فحص سريع قبل تسليم ملف الإنجاز</h2>
+              <span className={stats.linkIssuesCount > 0 ? 'font-semibold text-warn' : 'font-semibold text-ok'}>
+                {stats.linkIssuesCount > 0
+                  ? `يوجد ${stats.linkIssuesCount} دليل بدون صيغة رابط سحابي مكتملة`
+                  : 'كل الروابط المضافة بصيغة صحيحة (اختبرها في نافذة متخفية للتأكد من صلاحية الفتح)'}
               </span>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-3 border-t border-border-hairline pt-2.5">
-          <p className="text-[11px] font-semibold text-ink-secondary">أخطاء شائعة تجنّبها عند تعبئة الأداة:</p>
-          <ul className="mt-1 list-disc space-y-0.5 ps-4 text-[11px] leading-relaxed text-ink-muted">
-            {PORTFOLIO_COMMON_PITFALLS.map((tip) => (
-              <li key={tip}>{tip}</li>
-            ))}
-          </ul>
-        </div>
-      </section>
+            </div>
+            <ul className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3 text-ink-secondary">
+              {stats.byStandard.map((st) => (
+                <li key={st.id} className="rounded-lg bg-canvas px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="font-semibold text-ink">{st.shortTitle}</span>
+                  <span className="tabular-nums text-ink-muted">
+                    {st.covered} من {st.total} لها شواهد
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-3 border-t border-border-hairline pt-2.5">
+              <p className="text-[11px] font-semibold text-ink-secondary">أخطاء شائعة تجنّبها عند تعبئة الأداة:</p>
+              <ul className="mt-1 list-disc space-y-0.5 ps-4 text-[11px] leading-relaxed text-ink-muted">
+                {PORTFOLIO_COMMON_PITFALLS.map((tip) => (
+                  <li key={tip}>{tip}</li>
+                ))}
+              </ul>
+            </div>
+          </section>
 
-      {/* Turnitin-safe narrative structure & official exit form notes */}
-      <section
-        aria-label="دليل البيان النهائي وجلسة الإرشاد الختامية"
-        className="no-print mt-4 rounded-xl border border-border-hairline bg-surface p-5 text-xs"
-      >
-        <h2 className="text-sm font-bold text-ink">
-          مطلوب منك بيان نهائي سردي؟ (تأكد من عدد الكلمات المطلوب مع مدرس المعلمين أو مشرفك)
-        </h2>
+          {/* Suggested narrative structure & official exit form notes */}
+          <section
+            aria-label="دليل البيان النهائي وجلسة الإرشاد الختامية"
+            className="no-print mt-4 rounded-xl border border-border-hairline bg-surface p-5 text-xs"
+          >
+            <h2 className="text-sm font-bold text-ink">
+              مطلوب منك بيان نهائي سردي؟ (تأكد من عدد الكلمات المطلوب مع مدرس المعلمين أو مشرفك)
+            </h2>
         <p className="mt-1 leading-relaxed text-ink-secondary">
           في نموذج الجلسة الإرشادية الختامي (<bdi dir="ltr" className="font-mono text-[11px] break-all">12-8-2021_Final_Evaluation_School_Experience_AR_V1.0_Final</bdi>) لا يوجد روبرك رسمي منشور أو عدد كلمات ثابت للبيان النهائي، بل يُقيَّم بحالة عامة من ثلاث:
           {' '}
@@ -422,13 +556,15 @@ export const FinalStatementView: React.FC<FinalStatementViewProps> = ({
                   <span className="font-semibold text-ink">الأهداف المستقبلية:</span> هدفان بإجراءات عملية وموعد ومؤشر نجاح.
                 </li>
                 <li className="rounded-md bg-surface px-2.5 py-1.5 border border-border-hairline">
-                  <span className="font-semibold text-ink">اللغة والتنظيم:</span> صياغة عربية سليمة ومرتبة بصوتك الشخصي (أصيلة وموثّقة).
+                  <span className="font-semibold text-ink">اللغة والتنظيم:</span> صياغة عربية سليمة ومرتبة بأسلوبك الشخصي مع توثيق مصادرك.
                 </li>
               </ul>
             </div>
           </div>
         </details>
       </section>
+        </>
+      ) : null}
     </div>
   );
 };

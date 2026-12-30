@@ -56,11 +56,30 @@ export interface FinalStatementRow {
 
 export type StatusFilter = 'all' | 'missing' | 'covered' | MasteryLevel;
 
-export function getAllowedExperiences(track: Track): Array<1 | 2 | 3> {
+export function getAllowedExperiences(
+  track: Track,
+  institutionConfig?: UserProfile['institutionConfig']
+): Array<1 | 2 | 3> {
+  if (institutionConfig && (institutionConfig.experienceCount === 1 || institutionConfig.experienceCount === 2 || institutionConfig.experienceCount === 3)) {
+    const nums: Array<1 | 2 | 3> = [];
+    for (let i = 1; i <= institutionConfig.experienceCount; i += 1) {
+      nums.push(i as 1 | 2 | 3);
+    }
+    return nums;
+  }
   return track === Track.IN_SERVICE ? [1, 2] : [1, 2, 3];
 }
 
-export function getExperienceOptionLabel(num: 1 | 2 | 3, track: Track): string {
+export function getExperienceOptionLabel(
+  num: 1 | 2 | 3,
+  track: Track,
+  institutionConfig?: UserProfile['institutionConfig']
+): string {
+  const custom = institutionConfig?.experiences?.find((e) => e.number === num);
+  if (custom && custom.label.trim()) {
+    const dur = custom.duration.trim();
+    return dur ? `${custom.label.trim()} (${dur})` : custom.label.trim();
+  }
   const meta = EXPERIENCE_META[num];
   const colorWord = meta.weeksHint.split(' ')[0];
   if (track === Track.IN_SERVICE) {
@@ -81,7 +100,7 @@ export function getMasteryDisplay(
   if (track === Track.IN_SERVICE) {
     switch (level) {
       case MasteryLevel.NONE:
-        return { ...base, label: 'لم يتحقق بعد', shortLabel: 'لم يتحقق' };
+        return { ...base, label: 'لم يُقيَّم بعد', shortLabel: 'لم يُقيَّم بعد' };
       case MasteryLevel.WORKING_TOWARDS:
         return { ...base, label: 'مبتدئ', shortLabel: 'مبتدئ' };
       case MasteryLevel.WORKING_AT:
@@ -106,6 +125,10 @@ export function buildArtifactCode(
     .replace(/-+$/, '');
   const slug = cleaned || 'دليل';
   return `${indicatorCode}_${slug}_خ${experience}`;
+}
+
+function matchesHost(hostname: string, domain: string): boolean {
+  return hostname === domain || hostname.endsWith(`.${domain}`);
 }
 
 export function validateEvidenceLink(rawUrl: string): LinkValidationResult {
@@ -151,71 +174,81 @@ export function validateEvidenceLink(rawUrl: string): LinkValidationResult {
   }
 
   const host = parsed.hostname.toLowerCase();
-  const full = url.toLowerCase();
+  const full = `${parsed.pathname}${parsed.search}`.toLowerCase();
 
-  if (host.includes('sharepoint.com')) {
-    const looksShared = full.includes('/:f:/') || full.includes('/:w:/') || full.includes('/:b:/') || full.includes('/:p:/') || full.includes('guestaccess') || full.includes('share=');
+  if (matchesHost(host, 'sharepoint.com')) {
+    const looksShared =
+      full.includes('/:f:/') ||
+      full.includes('/:w:/') ||
+      full.includes('/:b:/') ||
+      full.includes('/:p:/') ||
+      full.includes('guestaccess') ||
+      full.includes('share=');
     return {
       status: 'warning',
       provider: 'sharepoint',
       message: looksShared
-        ? 'رابط SharePoint / OneDrive جامعي — تحقق من صلاحية الفتح.'
-        : 'قد يكون هذا رابطاً داخلياً غير مشارك خارجياً.',
+        ? 'صيغة رابط SharePoint / OneDrive صحيحة — صلاحية المشاركة غير مؤكدة تلقائياً.'
+        : 'صيغة رابط SharePoint صحيحة لكنه قد يكون داخلياً غير مشارك خارجياً.',
       actionTip: looksShared
-        ? 'جرّب فتح الرابط في نافذة متخفية (Incognito) للتأكد أنه لا يطلب كلمة مرور.'
-        : 'من OneDrive اضغط «مشاركة» ← غيّر الإعداد إلى «أي شخص لديه الرابط» أو بريد المشرف.',
+        ? 'افتح الرابط من نافذة متخفية (Incognito) للتأكد أنه يفتح دون تسجيل دخول أو كلمة مرور.'
+        : 'من OneDrive اضغط «مشاركة» ← غيّر الإعداد إلى «أي شخص لديه الرابط» أو بريد المشرف، ثم اختبره في نافذة متخفية.',
     };
   }
 
-  if (host.includes('onedrive.live.com') || host.includes('1drv.ms')) {
-    const isShortShared = host.includes('1drv.ms') || full.includes('resid=') || full.includes('authkey=');
+  if (matchesHost(host, 'onedrive.live.com') || matchesHost(host, '1drv.ms')) {
+    const isShortShared =
+      matchesHost(host, '1drv.ms') || full.includes('resid=') || full.includes('authkey=');
     return {
       status: isShortShared ? 'ok' : 'warning',
       provider: 'onedrive',
       message: isShortShared
-        ? 'رابط مشاركة OneDrive صالح.'
-        : 'رابط OneDrive قد يكون خاصاً بحسابك فقط.',
+        ? 'صيغة رابط OneDrive صحيحة (صلاحية المشاركة غير مؤكدة تلقائياً).'
+        : 'صيغة رابط OneDrive صحيحة لكنه قد يكون خاصاً بحسابك فقط.',
       actionTip: isShortShared
-        ? 'تأكد أن الملف داخل مجلد المعيار الصحيح بصلاحية «عرض».'
-        : 'استخدم زر «مشاركة ← نسخ الرابط» بدل نسخ العنوان من شريط المتصفح.',
+        ? 'افتح الرابط من نافذة متخفية (Incognito) للتأكد أن الملف داخل مجلد المعيار بصلاحية «عرض».'
+        : 'استخدم زر «مشاركة ← نسخ الرابط» بدل عنوان المتصفح، ثم اختبره من نافذة متخفية.',
     };
   }
 
-  if (host.includes('drive.google.com') || host.includes('docs.google.com')) {
+  if (matchesHost(host, 'drive.google.com') || matchesHost(host, 'docs.google.com')) {
     const isPublic = full.includes('usp=sharing') || full.includes('usp=drive_link');
     return {
       status: isPublic ? 'ok' : 'warning',
       provider: 'google_drive',
       message: isPublic
-        ? 'رابط Google Drive جاهز — تأكد من خيار «أي شخص لديه الرابط».'
-        : 'رابط Google Drive يحتاج التأكد من صلاحيات العرض.',
-      actionTip: 'اضغط «مشاركة» في Drive واختر: أي شخص لديه الرابط (عارض).',
+        ? 'صيغة رابط Google Drive صحيحة (صلاحية المشاركة غير مؤكدة تلقائياً).'
+        : 'صيغة رابط Google Drive صحيحة — تحقق من صلاحيات العرض.',
+      actionTip:
+        'اضغط «مشاركة» واختر: أي شخص لديه الرابط (عارض)، ثم افتح الرابط في نافذة متخفية (Incognito) للتأكد.',
     };
   }
 
-  if (host.includes('sway.office.com') || host.includes('sway.cloud.microsoft')) {
+  if (matchesHost(host, 'sway.office.com') || matchesHost(host, 'sway.cloud.microsoft')) {
     return {
       status: 'warning',
       provider: 'sway',
-      message: 'رابط ملف إنجاز Microsoft Sway — تحقق من الصلاحيات.',
-      actionTip: 'اضبط مشاركة Sway على «أي شخص لديه الرابط · للعرض فقط (View)» وليس Edit، وتأكد أن كل رابط Drive أو OneDrive داخله مفتوح أيضاً.',
+      message: 'صيغة رابط Microsoft Sway صحيحة — صلاحية المشاركة غير مؤكدة تلقائياً.',
+      actionTip:
+        'اضبط مشاركة Sway على «أي شخص لديه الرابط · للعرض فقط (View)» وليس Edit، واختبره في نافذة متخفية (Incognito) مع الروابط داخله.',
     };
   }
 
-  if (host.includes('youtube.com') || host.includes('youtu.be')) {
+  if (matchesHost(host, 'youtube.com') || matchesHost(host, 'youtu.be')) {
     return {
       status: 'ok',
       provider: 'youtube',
-      message: 'رابط فيديو YouTube صالح.',
-      actionTip: 'اجعل الفيديو «غير مدرج / Unlisted» لحماية خصوصية الصف، وضع الرابط أيضاً داخل ملف Word عند الرفع.',
+      message: 'صيغة رابط YouTube صحيحة (صلاحية الفتح غير مؤكدة تلقائياً).',
+      actionTip:
+        'اجعل الفيديو «غير مدرج / Unlisted» لحماية خصوصية الصف، واختبر فتحه في نافذة متخفية (Incognito).',
     };
   }
 
   return {
     status: 'ok',
     provider: 'other',
-    message: 'رابط ويب صالح.',
-    actionTip: 'تأكد أنه يفتح للمشرف دون تسجيل دخول.',
+    message: 'صيغة رابط ويب صحيحة (صلاحية الفتح غير مؤكدة تلقائياً).',
+    actionTip: 'افتح الرابط من نافذة متخفية (Incognito) للتأكد أنه يفتح للمشرف دون تسجيل دخول.',
   };
 }
 
@@ -223,38 +256,46 @@ export function checkPrivacyWarning(text: string): PrivacyWarning[] {
   const warnings: PrivacyWarning[] = [];
   if (!text || !text.trim()) return warnings;
 
-  // Jordanian mobile number pattern: 077 / 078 / 079 + 7 digits
-  const phoneMatch = text.match(/\b07[789][\s-]?\d{3}[\s-]?\d{4}\b|\b07[789]\d{7}\b/);
-  if (phoneMatch) {
-    warnings.push({
+  const seen = new Set<string>();
+  const pushUnique = (warning: PrivacyWarning) => {
+    const key = `${warning.reason}::${warning.match}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    warnings.push(warning);
+  };
+
+  // Jordanian mobile number patterns: 077 / 078 / 079 + 7 digits
+  const phoneRegex = /\b07[789][\s-]?\d{3}[\s-]?\d{4}\b|\b07[789]\d{7}\b/g;
+  for (const m of text.matchAll(phoneRegex)) {
+    pushUnique({
       severity: 'warning',
       reason: 'يحتوي النص على رقم هاتف قد يكون شخصياً.',
-      match: phoneMatch[0],
+      match: m[0],
     });
   }
 
   // 10-digit national ID pattern
-  const idMatch = text.match(/\b[129]\d{9}\b/);
-  if (idMatch) {
-    warnings.push({
+  const idRegex = /\b[129]\d{9}\b/g;
+  for (const m of text.matchAll(idRegex)) {
+    pushUnique({
       severity: 'warning',
       reason: 'يحتوي النص على رقم مكوّن من 10 خانات يشبه الرقم الوطني.',
-      match: idMatch[0],
+      match: m[0],
     });
   }
 
-  // Possible student full name mention after "الطالب/الطالبة"
-  const studentNameRegex = /(?:الطالب|الطالبة|التلميذ|التلميذة)\s+([\u0600-\u06FF]{2,}\s+[\u0600-\u06FF]{2,})/;
-  const studentMatch = text.match(studentNameRegex);
-  if (studentMatch) {
-    const candidate = studentMatch[1];
-    const ignoredPhrases = ['في الصف', 'على السبورة', 'من خلال', 'داخل الغرفة', 'في المجموعة', 'في الحصة', 'بشكل عام', 'الذين يحتاجون', 'الذي يعاني', 'مع أقرانه'];
-    const isIgnored = ignoredPhrases.some((p) => candidate.startsWith(p.split(' ')[0]));
-    if (!isIgnored) {
-      warnings.push({
+  // Possible student full name mentions after "الطالب/الطالبة"
+  const ignoredFirstWords = new Set(['في', 'على', 'من', 'داخل', 'بشكل', 'الذين', 'الذي', 'مع']);
+  const studentNameRegex =
+    /(?:الطالب|الطالبة|التلميذ|التلميذة)\s+([\u0600-\u06FF]{2,}\s+[\u0600-\u06FF]{2,})/g;
+  for (const m of text.matchAll(studentNameRegex)) {
+    const candidate = m[1];
+    const firstWord = candidate.split(/\s+/)[0];
+    if (!ignoredFirstWords.has(firstWord)) {
+      pushUnique({
         severity: 'warning',
         reason: 'انتبه: يبدو أن النص يذكر اسم طالب. استبدله برمز مثل «طالب أ» لحماية الخصوصية.',
-        match: studentMatch[0],
+        match: m[0],
       });
     }
   }
@@ -304,15 +345,12 @@ export function calculateProgressStats(
           totalEvidences += evidences.length;
         }
 
-        const effectiveMastery =
-          evidences.length > 0 && mastery === MasteryLevel.NONE
-            ? MasteryLevel.WORKING_TOWARDS
-            : mastery;
-
-        masteryCounts[effectiveMastery] += 1;
-        if (effectiveMastery === MasteryLevel.EXCEEDING) exceeding += 1;
-        else if (effectiveMastery === MasteryLevel.WORKING_AT) workingAt += 1;
-        else if (effectiveMastery === MasteryLevel.WORKING_TOWARDS) workingTowards += 1;
+        // Keep mastery strictly separate from evidence presence:
+        // having evidence never promotes an unrated indicator out of NONE.
+        masteryCounts[mastery] += 1;
+        if (mastery === MasteryLevel.EXCEEDING) exceeding += 1;
+        else if (mastery === MasteryLevel.WORKING_AT) workingAt += 1;
+        else if (mastery === MasteryLevel.WORKING_TOWARDS) workingTowards += 1;
 
         for (const ev of evidences) {
           experienceCounts[ev.experience] += 1;
@@ -320,7 +358,9 @@ export function calculateProgressStats(
           if (linkCheck.status === 'invalid' || linkCheck.status === 'empty') {
             linkIssuesCount += 1;
           }
-          const priv = checkPrivacyWarning(`${ev.title} ${ev.reflection} ${ev.mentorFeedback ?? ''}`);
+          const priv = checkPrivacyWarning(
+            `${ev.title} ${ev.link} ${ev.reflection} ${ev.mentorFeedback ?? ''}`
+          );
           if (priv.length > 0) {
             privacyWarningsCount += 1;
           }
@@ -414,12 +454,8 @@ export function buildFinalStatementRows(
   return allIndicators.map((ind) => {
     const rec = records[ind.code];
     const evidences = rec?.evidences ?? [];
-    const mastery =
-      rec?.mastery && rec.mastery !== MasteryLevel.NONE
-        ? rec.mastery
-        : evidences.length > 0
-          ? MasteryLevel.WORKING_TOWARDS
-          : MasteryLevel.NONE;
+    // Keep mastery strictly separate from evidence existence.
+    const mastery = rec?.mastery ?? MasteryLevel.NONE;
 
     const artifactCodes = evidences.map((e) => e.artifactCode).join(' ، ');
     const reflectionSummary = evidences
@@ -447,15 +483,17 @@ export function buildFinalStatementRows(
 export function generateOneDriveTreeText(
   standards: StandardGroup[],
   records: Record<string, IndicatorRecord>,
-  profile: UserProfile
+  profile: UserProfile,
+  defaultExt = ''
 ): string {
+  const cleanExt = defaultExt.trim().replace(/^\.+/, '');
   const rootName = `ملف_الإنجاز_${(profile.name || 'المعلم').trim().replace(/\s+/g, '_')}_${(profile.specialty || 'تخصص').trim().replace(/\s+/g, '_')}`;
   const lines: string[] = [
     `${rootName}/`,
     `├── 00_الغلاف_والبيان_الختامي/`,
     `│   ├── الغلاف_والفهرس.docx`,
     `│   ├── أداة_التقييم_الذاتي.xlsx`,
-    `│   ├── البيان_الختامي_للمعايير.doc`,
+    `│   ├── البيان_الختامي_المقترح.doc`,
     `│   └── فلسفة_التعليم_والسيرة_المهنية.docx`,
   ];
 
@@ -477,8 +515,9 @@ export function generateOneDriveTreeText(
       subEvidences.forEach((ev, evIdx) => {
         const isLastEv = evIdx === subEvidences.length - 1;
         const prefixEv = isLastEv ? '└──' : '├──';
-        const ext = ev.type === 'video_link' ? 'docx (رابط)' : 'pdf';
-        lines.push(`${fileIndent}${prefixEv} ${ev.artifactCode}.${ext}`);
+        const suffix =
+          ev.type === 'video_link' ? ' (رابط فيديو)' : cleanExt ? `.${cleanExt}` : '';
+        lines.push(`${fileIndent}${prefixEv} ${ev.artifactCode}${suffix}`);
       });
     });
   });
@@ -556,7 +595,7 @@ export function generateWordHtmlReport(
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8" />
-  <title>البيان الختامي لمعايير المعلمين — ${escapeHtml(profile.name || 'المعلم')}</title>
+  <title>بيان تنظيمي مقترح لمعايير المعلمين — ${escapeHtml(profile.name || 'المعلم')}</title>
   <style>
     body { font-family: Arial, "Segoe UI", Tahoma, sans-serif; direction: rtl; color: #0F172A; line-height: 1.6; }
     h1 { color: #0E5A52; font-size: 18pt; margin-bottom: 4pt; }
@@ -570,12 +609,12 @@ export function generateWordHtmlReport(
   </style>
 </head>
 <body>
-  <h1>البيان الختامي بتحقق معايير المعلمين</h1>
+  <h1>بيان تنظيمي مقترح لتحقق معايير المعلمين</h1>
   <p class="meta">
     الاسم: ${escapeHtml(profile.name || '—')} | المسار: ${escapeHtml(trackLabel)} | التخصص: ${escapeHtml(profile.specialty || '—')} | الجهة: ${escapeHtml(profile.institution || '—')} | التاريخ: ${escapeHtml(dateStr)}
   </p>
   <p class="meta">
-    ملخص التغطية: <strong>${stats.coveredIndicators}</strong> من <strong>${stats.totalIndicators}</strong> مؤشرًا (${stats.percentCovered}%) — إجمالي الأدلة الموثّقة: <strong>${stats.totalEvidences}</strong>
+    ملخص التوثيق: <strong>${stats.coveredIndicators}</strong> من <strong>${stats.totalIndicators}</strong> مؤشرًا (${stats.percentCovered}%) — إجمالي الشواهد الموثّقة: <strong>${stats.totalEvidences}</strong> (نسبة التوثيق لا تعني جودة الأداء أو قبول المشرف)
   </p>
   <p style="font-size:9pt;margin:4pt 0 0;">
     دليل تلوين الخبرات المدرسية:
@@ -586,7 +625,7 @@ export function generateWordHtmlReport(
     <thead>
       <tr>
         <th>الرمز</th>
-        <th>المؤشر الرسمي</th>
+        <th>المؤشر</th>
         <th>المستوى</th>
         <th>الأدلة ورموز الملفات والروابط التشعبية</th>
         <th>التعليق التأملي القصير</th>
@@ -597,15 +636,16 @@ export function generateWordHtmlReport(
     </tbody>
   </table>
   <p style="font-size:8.5pt;color:#64748B;margin-top:14pt;">
-    تنبيه قبل التسليم: تم إعداد هذا البيان بروابط تشعبية قابلة للنقر مباشرة نحو ملفاتك. تأكد من فتح كل رابط من نافذة تصفح خفي أو حساب آخر للتأكد أنه يعمل بصلاحية «أي شخص لديه الرابط يمكنه العرض»، ومن خلو الصور والروابط من أسماء الطلبة أو وجوههم. (هيكل 3 مجالات و38 مؤشراً — قد تختلف بعض التسميات اختلافاً طفيفاً حسب الجامعة أو الأكاديمية).
+    تنبيه مهم قبل التسليم: هذا بيان تنظيمي مقترح بصيغة Word (.doc) مبني من بياناتك فقط، وليس نموذجاً رسمياً معتمداً لجميع الجامعات — راجع قالب جامعتك أو أكاديميتك قبل الإرسال. تأكد من فتح كل رابط في نافذة تصفح خفي (Incognito) للتأكد من صلاحية العرض، ومن خلو الصور والنصوص والروابط من أسماء الطلبة أو وجوههم. (هيكل 3 مجالات و38 مؤشراً).
   </p>
 </body>
 </html>`;
 }
 
 function csvCell(val: string | number): string {
-  const s = String(val ?? '').replace(/"/g, '""');
-  return `"${s}"`;
+  const raw = String(val ?? '');
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
 export function generateCsvReport(rows: FinalStatementRow[]): string {

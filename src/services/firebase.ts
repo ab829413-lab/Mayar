@@ -8,9 +8,12 @@ import {
   signOut,
 } from 'firebase/auth';
 import {
+  DocumentSnapshot,
+  QueryDocumentSnapshot,
   collection,
   deleteDoc,
   doc,
+  documentId,
   getCountFromServer,
   getDoc,
   getDocFromServer,
@@ -18,15 +21,17 @@ import {
   initializeFirestore,
   limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
 import defaultFirebaseConfig from '../../firebase-applet-config.json';
-import { EvidenceItem, MasteryLevel, PortfolioState, UserProfile } from '../types';
+import { EvidenceItem, EvidenceTombstone, MasteryLevel, PortfolioState, UserProfile } from '../types';
 import {
   CloudEvidenceData,
   CloudIndicatorData,
@@ -37,13 +42,23 @@ import {
 } from '../utils/cloudSync';
 import {
   DEFAULT_PAYMENT_CONFIG,
+  FREE_EVIDENCE_LIMIT,
+  FREE_SLOT_IDS,
   LICENSE_PLAN_LIFETIME,
   LicenseStatus,
   PaymentConfig,
   isValidActivationCodeFormat,
   normalizeActivationCode,
   sanitizePaymentConfig,
+  validatePortfolioLicenseCount,
 } from '../utils/licensing';
+import {
+  DEFAULT_PAGE_SIZE,
+  SAFE_BATCH_SIZE,
+  chunkOperations,
+  computeCloudSyncDiff,
+  paginateFetch,
+} from '../utils/syncEngine';
 
 const env = import.meta.env;
 const firebaseConfig = {
@@ -192,12 +207,171 @@ export async function saveCloudProfile(
   }
 }
 
+function timestampToMs(val: unknown): number | undefined {
+  if (val && typeof (val as { toMillis?: () => number }).toMillis === 'function') {
+    return (val as { toMillis: () => number }).toMillis();
+  }
+  return undefined;
+}
+
+function mapCloudIndicatorDoc(d: QueryDocumentSnapshot): CloudIndicatorData {
+  const data = d.data() as {
+    indicatorCode: string;
+    mastery: string;
+    clientUpdatedAt?: number;
+    updatedAt?: unknown;
+  };
+  return {
+    indicatorCode: data.indicatorCode,
+    mastery: data.mastery,
+    updatedAtMs:
+      typeof data.clientUpdatedAt === 'number' && data.clientUpdatedAt > 0
+        ? data.clientUpdatedAt
+        : timestampToMs(data.updatedAt),
+  };
+}
+
+function mapCloudEvidenceDoc(d: QueryDocumentSnapshot): CloudEvidenceData {
+  const data = d.data() as Omit<CloudEvidenceData, 'id' | 'createdAtMs' | 'updatedAtMs'> & {
+    clientUpdatedAt?: number;
+    createdAt?: unknown;
+    updatedAt?: unknown;
+  };
+  return {
+    id: d.id,
+    indicatorCode: data.indicatorCode,
+    title: data.title,
+    type: data.type,
+    experience: data.experience,
+    date: data.date,
+    link: data.link,
+    artifactCode: data.artifactCode,
+    reflection: data.reflection,
+    mentorFeedback: data.mentorFeedback,
+    createdAtMs: timestampToMs(data.createdAt),
+    updatedAtMs:
+      typeof data.clientUpdatedAt === 'number' && data.clientUpdatedAt > 0
+        ? data.clientUpdatedAt
+        : timestampToMs(data.updatedAt),
+  };
+}
+
+function mapCloudTombstoneDoc(d: QueryDocumentSnapshot): EvidenceTombstone {
+  const data = d.data() as {
+    evidenceId?: string;
+    indicatorCode?: string;
+    deletedAtMs?: number;
+  };
+  return {
+    id: data.evidenceId || d.id,
+    indicatorCode: data.indicatorCode || '',
+    deletedAt: typeof data.deletedAtMs === 'number' ? data.deletedAtMs : 0,
+  };
+}
+
+async function fetchAllDocsPaginated(
+  uid: string,
+  subcollection: 'indicators' | 'evidences' | 'deletedEvidences',
+  pageSize: number = DEFAULT_PAGE_SIZE
+): Promise<{ docs: QueryDocumentSnapshot[]; complete: boolean; pagesFetched: number }> {
+  const colRef = collection(db, 'users', uid, subcollection);
+  const res = await paginateFetch<QueryDocumentSnapshot, DocumentSnapshot>(
+    async (cursor, size) => {
+      const q = cursor
+        ? query(
+            colRef,
+            where('ownerId', '==', uid),
+            orderBy(documentId()),
+            startAfter(cursor),
+            limit(size)
+          )
+        : query(colRef, where('ownerId', '==', uid), orderBy(documentId()), limit(size));
+      const snap = await getDocs(q);
+      const lastDoc = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+      return {
+        items: snap.docs,
+        nextCursor: lastDoc,
+        hasMore: snap.docs.length >= size,
+      };
+    },
+    pageSize
+  );
+  return { docs: res.items, complete: res.complete, pagesFetched: res.pagesFetched };
+}
+
+export interface FullCloudPortfolioResult {
+  exists: boolean;
+  complete: boolean;
+  profile: CloudProfileData | null;
+  indicators: CloudIndicatorData[];
+  evidences: CloudEvidenceData[];
+  tombstones: EvidenceTombstone[];
+  existingIndIds: Set<string>;
+  existingEvIds: Set<string>;
+  existingTombstoneIds: Set<string>;
+}
+
+/**
+ * Loads the ENTIRE cloud portfolio across all pages using cursor-based pagination.
+ * Never truncates at 200 evidences or 50 indicators.
+ */
+export async function fetchAllCloudPortfolio(uid: string): Promise<FullCloudPortfolioResult> {
+  const path = `users/${uid}`;
+  try {
+    const [profileSnap, indRes, evRes, tombRes] = await Promise.all([
+      getDoc(doc(db, 'users', uid)),
+      fetchAllDocsPaginated(uid, 'indicators', DEFAULT_PAGE_SIZE),
+      fetchAllDocsPaginated(uid, 'evidences', DEFAULT_PAGE_SIZE),
+      fetchAllDocsPaginated(uid, 'deletedEvidences', DEFAULT_PAGE_SIZE),
+    ]);
+
+    const profileDoc = profileSnap.exists() ? (profileSnap.data() as CloudProfileData) : null;
+    const indicators = indRes.docs.map(mapCloudIndicatorDoc);
+    const evidences = evRes.docs.map(mapCloudEvidenceDoc);
+    const tombstones = tombRes.docs.map(mapCloudTombstoneDoc);
+    const complete = indRes.complete && evRes.complete && tombRes.complete;
+
+    return {
+      exists:
+        profileDoc !== null ||
+        indicators.length > 0 ||
+        evidences.length > 0 ||
+        tombstones.length > 0,
+      complete,
+      profile: profileDoc,
+      indicators,
+      evidences,
+      tombstones,
+      existingIndIds: new Set(indRes.docs.map((d) => d.id)),
+      existingEvIds: new Set(evRes.docs.map((d) => d.id)),
+      existingTombstoneIds: new Set(tombRes.docs.map((d) => d.id)),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+async function readFreeSlots(uid: string): Promise<Map<string, string>> {
+  const map = new Map<string, string>(); // slotId -> evidenceId
+  const snap = await getDocs(
+    query(collection(db, 'users', uid, 'freeSlots'), where('ownerId', '==', uid))
+  );
+  for (const d of snap.docs) {
+    const data = d.data() as { evidenceId?: string };
+    if (data.evidenceId) {
+      map.set(d.id, data.evidenceId);
+    }
+  }
+  return map;
+}
+
 export async function saveCloudMastery(
   uid: string,
   indicatorCode: string,
   mastery: MasteryLevel,
   fallbackProfile: UserProfile,
-  fallbackChecklist: Record<string, boolean>
+  fallbackChecklist: Record<string, boolean>,
+  clientUpdatedAtMs: number = Date.now()
 ): Promise<void> {
   const key = indicatorCodeToKey(indicatorCode);
   const path = `users/${uid}/indicators/${key}`;
@@ -217,6 +391,7 @@ export async function saveCloudMastery(
     if (indSnap.exists()) {
       batch.update(ref, {
         mastery,
+        clientUpdatedAt: Math.max(0, Math.floor(clientUpdatedAtMs)),
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -224,6 +399,7 @@ export async function saveCloudMastery(
         ownerId: uid,
         indicatorCode,
         mastery,
+        clientUpdatedAt: Math.max(0, Math.floor(clientUpdatedAtMs)),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -239,7 +415,8 @@ export async function saveCloudEvidence(
   item: EvidenceItem,
   mastery: MasteryLevel,
   fallbackProfile: UserProfile,
-  fallbackChecklist: Record<string, boolean>
+  fallbackChecklist: Record<string, boolean>,
+  isActivated: boolean = false
 ): Promise<void> {
   const evPath = `users/${uid}/evidences/${item.id}`;
   const evRef = doc(db, 'users', uid, 'evidences', item.id);
@@ -247,6 +424,7 @@ export async function saveCloudEvidence(
   const indRef = doc(db, 'users', uid, 'indicators', indKey);
   const profileRef = doc(db, 'users', uid);
   const evPayload = sanitizeEvidencePayload(uid, item);
+  const clientUpdatedAt = Math.max(0, Math.floor(item.updatedAt ?? Date.now()));
 
   try {
     const [profileSnap, indSnap, evSnap] = await Promise.all([
@@ -267,6 +445,7 @@ export async function saveCloudEvidence(
     if (indSnap.exists()) {
       batch.update(indRef, {
         mastery,
+        clientUpdatedAt,
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -274,12 +453,14 @@ export async function saveCloudEvidence(
         ownerId: uid,
         indicatorCode: evPayload.indicatorCode,
         mastery,
+        clientUpdatedAt,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
 
     if (evSnap.exists()) {
+      // Preserve createdAt strictly on updates!
       batch.update(evRef, {
         indicatorCode: evPayload.indicatorCode,
         title: evPayload.title,
@@ -290,11 +471,55 @@ export async function saveCloudEvidence(
         artifactCode: evPayload.artifactCode,
         reflection: evPayload.reflection,
         mentorFeedback: evPayload.mentorFeedback,
+        clientUpdatedAt,
         updatedAt: serverTimestamp(),
       });
     } else {
+      // Enforce free-tier 3-slot quota atomically when user is not licensed
+      if (!isActivated) {
+        const [slots, allExistingEvs] = await Promise.all([
+          readFreeSlots(uid),
+          fetchAllDocsPaginated(uid, 'evidences', DEFAULT_PAGE_SIZE),
+        ]);
+        const liveEvIds = new Set(allExistingEvs.docs.map((d) => d.id));
+        if (liveEvIds.size >= FREE_EVIDENCE_LIMIT) {
+          throw new Error(`FREE_LIMIT_REACHED:${FREE_EVIDENCE_LIMIT}`);
+        }
+        // Backfill any unslotted legacy evidences and find a free slot for item.id
+        const occupiedEvIds = new Set<string>();
+        const freeSlotIds: string[] = [];
+        for (const slotId of FREE_SLOT_IDS) {
+          const boundEvId = slots.get(slotId);
+          if (boundEvId && liveEvIds.has(boundEvId)) {
+            occupiedEvIds.add(boundEvId);
+          } else {
+            freeSlotIds.push(slotId);
+          }
+        }
+        for (const oldEvId of liveEvIds) {
+          if (!occupiedEvIds.has(oldEvId) && freeSlotIds.length > 0) {
+            const slotId = freeSlotIds.shift()!;
+            batch.set(doc(db, 'users', uid, 'freeSlots', slotId), {
+              ownerId: uid,
+              evidenceId: oldEvId,
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+        const targetSlotId = freeSlotIds.shift();
+        if (!targetSlotId) {
+          throw new Error(`FREE_LIMIT_REACHED:${FREE_EVIDENCE_LIMIT}`);
+        }
+        batch.set(doc(db, 'users', uid, 'freeSlots', targetSlotId), {
+          ownerId: uid,
+          evidenceId: item.id,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
       batch.set(evRef, {
         ...evPayload,
+        clientUpdatedAt,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -302,6 +527,9 @@ export async function saveCloudEvidence(
 
     await batch.commit();
   } catch (error) {
+    if (error instanceof Error && error.message.startsWith('FREE_LIMIT_REACHED:')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, evPath);
   }
 }
@@ -310,20 +538,55 @@ export async function deleteCloudEvidence(
   uid: string,
   indicatorCode: string,
   evidenceId: string,
-  nextMastery: MasteryLevel
+  nextMastery: MasteryLevel,
+  deletedAtMs: number = Date.now()
 ): Promise<void> {
   const evPath = `users/${uid}/evidences/${evidenceId}`;
   const evRef = doc(db, 'users', uid, 'evidences', evidenceId);
   const indKey = indicatorCodeToKey(indicatorCode);
   const indRef = doc(db, 'users', uid, 'indicators', indKey);
+  const tombRef = doc(db, 'users', uid, 'deletedEvidences', evidenceId);
+  const safeDeletedAt = Math.max(0, Math.floor(deletedAtMs));
 
   try {
+    const [profileSnap, indSnap, tombSnap, slots] = await Promise.all([
+      getDoc(doc(db, 'users', uid)),
+      getDoc(indRef),
+      getDoc(tombRef),
+      readFreeSlots(uid),
+    ]);
     const batch = writeBatch(db);
     batch.delete(evRef);
-    const indSnap = await getDoc(indRef);
+
+    // Free any slot pointing to this deleted evidence atomically
+    for (const [slotId, boundEvId] of slots.entries()) {
+      if (boundEvId === evidenceId) {
+        batch.delete(doc(db, 'users', uid, 'freeSlots', slotId));
+      }
+    }
+
+    if (profileSnap.exists()) {
+      if (tombSnap.exists()) {
+        const prevMs = (tombSnap.data() as { deletedAtMs?: number }).deletedAtMs ?? 0;
+        batch.update(tombRef, {
+          deletedAtMs: Math.max(prevMs, safeDeletedAt),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(tombRef, {
+          ownerId: uid,
+          evidenceId,
+          indicatorCode,
+          deletedAtMs: safeDeletedAt,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
     if (indSnap.exists()) {
       batch.update(indRef, {
         mastery: nextMastery,
+        clientUpdatedAt: safeDeletedAt,
         updatedAt: serverTimestamp(),
       });
     }
@@ -333,103 +596,273 @@ export async function deleteCloudEvidence(
   }
 }
 
+type BatchedWriteOp = (batch: ReturnType<typeof writeBatch>) => void;
+
+export interface FullUploadResult {
+  uploadedEvidences: number;
+  updatedEvidences: number;
+  deletedEvidences: number;
+  tombstonesSynced: number;
+  batchesCommitted: number;
+}
+
 export async function uploadFullPortfolioToCloud(
   uid: string,
-  state: PortfolioState
-): Promise<void> {
+  state: PortfolioState,
+  options: { isActivated?: boolean } = {}
+): Promise<FullUploadResult> {
   const rootPath = `users/${uid}`;
-  try {
-    const batch = writeBatch(db);
-    const profileRef = doc(db, 'users', uid);
-    const existingProfile = await getDoc(profileRef);
-    const profilePayload = sanitizeProfilePayload(uid, state.profile, state.checklist);
+  const isActivated = Boolean(options.isActivated);
 
-    if (existingProfile.exists()) {
-      batch.update(profileRef, {
-        name: profilePayload.name,
-        track: profilePayload.track,
-        specialty: profilePayload.specialty,
-        institution: profilePayload.institution,
-        cohort: profilePayload.cohort,
-        onboarded: profilePayload.onboarded,
-        checklistDone: profilePayload.checklistDone,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      batch.set(profileRef, {
-        ...profilePayload,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+  try {
+    // 1. Always fetch ALL pages before computing creates/updates/deletes
+    const remote = await fetchAllCloudPortfolio(uid);
+    if (!remote.complete) {
+      throw new Error('CLOUD_READ_INCOMPLETE');
     }
 
-    // Read existing indicator/evidence docs so we cleanly update vs create without clobbering createdAt
-    const [existingIndsSnap, existingEvsSnap] = await Promise.all([
-      getDocs(query(collection(db, 'users', uid, 'indicators'), where('ownerId', '==', uid), limit(50))),
-      getDocs(query(collection(db, 'users', uid, 'evidences'), where('ownerId', '==', uid), limit(200))),
-    ]);
+    // 2. Enforce license quota for non-activated accounts before touching Firestore
+    const totalTargetEvidences = Object.values(state.records).reduce(
+      (sum, rec) => sum + rec.evidences.length,
+      0
+    );
+    const licenseCheck = validatePortfolioLicenseCount(totalTargetEvidences, isActivated);
+    if (!licenseCheck.ok) {
+      throw new Error(`FREE_LIMIT_REACHED:${FREE_EVIDENCE_LIMIT}`);
+    }
 
-    const existingIndIds = new Set(existingIndsSnap.docs.map((d) => d.id));
-    const existingEvIds = new Set(existingEvsSnap.docs.map((d) => d.id));
+    const diff = computeCloudSyncDiff(
+      state,
+      remote.existingIndIds,
+      remote.existingEvIds,
+      remote.existingTombstoneIds,
+      remote.complete,
+      indicatorCodeToKey
+    );
 
-    for (const [code, rec] of Object.entries(state.records)) {
-      const hasData = rec.evidences.length > 0 || rec.mastery !== MasteryLevel.NONE;
-      if (!hasData) continue;
+    const ops: BatchedWriteOp[] = [];
 
-      const indKey = indicatorCodeToKey(code);
-      const indRef = doc(db, 'users', uid, 'indicators', indKey);
-      if (existingIndIds.has(indKey)) {
-        batch.update(indRef, {
-          mastery: rec.mastery,
+    // 3. Profile MUST be written first (so hasParentProfileAfter succeeds in the first batch)
+    const profileRef = doc(db, 'users', uid);
+    const profilePayload = sanitizeProfilePayload(uid, state.profile, state.checklist);
+    const profileExists = remote.profile !== null;
+    if (profileExists) {
+      ops.push((batch) =>
+        batch.update(profileRef, {
+          name: profilePayload.name,
+          track: profilePayload.track,
+          specialty: profilePayload.specialty,
+          institution: profilePayload.institution,
+          cohort: profilePayload.cohort,
+          onboarded: profilePayload.onboarded,
+          checklistDone: profilePayload.checklistDone,
           updatedAt: serverTimestamp(),
-        });
-      } else {
+        })
+      );
+    } else {
+      ops.push((batch) =>
+        batch.set(profileRef, {
+          ...profilePayload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      );
+    }
+
+    // 4. Commit profile first if creating fresh so subsequent batches always see parent profile
+    let batchesCommitted = 0;
+    if (!profileExists) {
+      const firstBatch = writeBatch(db);
+      ops.shift()!(firstBatch);
+      await firstBatch.commit();
+      batchesCommitted += 1;
+    }
+
+    // 5. Indicators (create vs update preserving createdAt)
+    for (const ind of diff.indicatorsToCreate) {
+      const indRef = doc(db, 'users', uid, 'indicators', indicatorCodeToKey(ind.code));
+      ops.push((batch) =>
         batch.set(indRef, {
           ownerId: uid,
-          indicatorCode: code,
-          mastery: rec.mastery,
+          indicatorCode: ind.code,
+          mastery: ind.mastery,
+          clientUpdatedAt: Math.max(0, Math.floor(ind.updatedAt ?? Date.now())),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      );
+    }
+    for (const ind of diff.indicatorsToUpdate) {
+      const indRef = doc(db, 'users', uid, 'indicators', indicatorCodeToKey(ind.code));
+      ops.push((batch) =>
+        batch.update(indRef, {
+          mastery: ind.mastery,
+          clientUpdatedAt: Math.max(0, Math.floor(ind.updatedAt ?? Date.now())),
+          updatedAt: serverTimestamp(),
+        })
+      );
+    }
+
+    // 6. Free slots assignment for unactivated accounts creating new evidences
+    const freeSlotOps: BatchedWriteOp[] = [];
+    const slotBindingByEvId = new Map<string, string>();
+    let slotsToDelete: string[] = [];
+
+    if (!isActivated) {
+      const existingSlots = await readFreeSlots(uid);
+      const deletedSet = new Set(diff.evidencesToDelete);
+      const occupiedIds = new Set<string>();
+      const availableSlots: string[] = [];
+
+      for (const slotId of FREE_SLOT_IDS) {
+        const boundEvId = existingSlots.get(slotId);
+        if (boundEvId && remote.existingEvIds.has(boundEvId) && !deletedSet.has(boundEvId)) {
+          occupiedIds.add(boundEvId);
+        } else {
+          if (boundEvId && (!remote.existingEvIds.has(boundEvId) || deletedSet.has(boundEvId))) {
+            slotsToDelete.push(slotId);
+          }
+          availableSlots.push(slotId);
+        }
+      }
+
+      // Reuse slots freed by deletes first; allocate for new evidences
+      for (const ev of diff.evidencesToCreate) {
+        if (!occupiedIds.has(ev.id)) {
+          const slotId = availableSlots.shift();
+          if (!slotId) {
+            throw new Error(`FREE_LIMIT_REACHED:${FREE_EVIDENCE_LIMIT}`);
+          }
+          slotBindingByEvId.set(ev.id, slotId);
+          freeSlotOps.push((batch) =>
+            batch.set(doc(db, 'users', uid, 'freeSlots', slotId), {
+              ownerId: uid,
+              evidenceId: ev.id,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        }
+      }
+      slotsToDelete = slotsToDelete.filter((s) => !Array.from(slotBindingByEvId.values()).includes(s));
+    }
+
+    // 7. Tombstones (write before/with deletes so other devices see deletions reliably)
+    for (const tomb of diff.tombstonesToCreate) {
+      const tombRef = doc(db, 'users', uid, 'deletedEvidences', tomb.id);
+      ops.push((batch) =>
+        batch.set(tombRef, {
+          ownerId: uid,
+          evidenceId: tomb.id,
+          indicatorCode: tomb.indicatorCode,
+          deletedAtMs: Math.max(0, Math.floor(tomb.deletedAt)),
+          updatedAt: serverTimestamp(),
+        })
+      );
+    }
+
+    // 8. Deletes (only emitted when remote.complete === true AND tombstoned!)
+    for (const delId of diff.evidencesToDelete) {
+      const evRef = doc(db, 'users', uid, 'evidences', delId);
+      ops.push((batch) => batch.delete(evRef));
+    }
+    for (const slotId of slotsToDelete) {
+      ops.push((batch) => batch.delete(doc(db, 'users', uid, 'freeSlots', slotId)));
+    }
+
+    // 9. Evidence updates (preserve createdAt!)
+    for (const ev of diff.evidencesToUpdate) {
+      const evPayload = sanitizeEvidencePayload(uid, ev);
+      const evRef = doc(db, 'users', uid, 'evidences', ev.id);
+      ops.push((batch) =>
+        batch.update(evRef, {
+          indicatorCode: evPayload.indicatorCode,
+          title: evPayload.title,
+          type: evPayload.type,
+          experience: evPayload.experience,
+          date: evPayload.date,
+          link: evPayload.link,
+          artifactCode: evPayload.artifactCode,
+          reflection: evPayload.reflection,
+          mentorFeedback: evPayload.mentorFeedback,
+          clientUpdatedAt: Math.max(0, Math.floor(ev.updatedAt ?? Date.now())),
+          updatedAt: serverTimestamp(),
+        })
+      );
+    }
+
+    // 10. Evidence creates (keep each create atomic with its freeSlot binding!)
+    if (!isActivated && diff.evidencesToCreate.length > 0) {
+      const atomicCreateBatch = writeBatch(db);
+      for (const ev of diff.evidencesToCreate) {
+        const evPayload = sanitizeEvidencePayload(uid, ev);
+        atomicCreateBatch.set(doc(db, 'users', uid, 'evidences', ev.id), {
+          ...evPayload,
+          clientUpdatedAt: Math.max(0, Math.floor(ev.updatedAt ?? Date.now())),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       }
-
-      for (const ev of rec.evidences) {
-        const evRef = doc(db, 'users', uid, 'evidences', ev.id);
+      for (const slotOp of freeSlotOps) {
+        slotOp(atomicCreateBatch);
+      }
+      // First flush any deletes so freed slots are available before atomic creates
+      const priorChunks = chunkOperations(ops, SAFE_BATCH_SIZE);
+      for (const chunk of priorChunks) {
+        const b = writeBatch(db);
+        for (const op of chunk) op(b);
+        await b.commit();
+        batchesCommitted += 1;
+      }
+      await atomicCreateBatch.commit();
+      batchesCommitted += 1;
+    } else {
+      for (const ev of diff.evidencesToCreate) {
         const evPayload = sanitizeEvidencePayload(uid, ev);
-        if (existingEvIds.has(ev.id)) {
-          batch.update(evRef, {
-            indicatorCode: evPayload.indicatorCode,
-            title: evPayload.title,
-            type: evPayload.type,
-            experience: evPayload.experience,
-            date: evPayload.date,
-            link: evPayload.link,
-            artifactCode: evPayload.artifactCode,
-            reflection: evPayload.reflection,
-            mentorFeedback: evPayload.mentorFeedback,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
+        const evRef = doc(db, 'users', uid, 'evidences', ev.id);
+        ops.push((batch) =>
           batch.set(evRef, {
             ...evPayload,
+            clientUpdatedAt: Math.max(0, Math.floor(ev.updatedAt ?? Date.now())),
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
-          });
-        }
+          })
+        );
+      }
+
+      const chunks = chunkOperations(ops, SAFE_BATCH_SIZE);
+      for (const chunk of chunks) {
+        const batch = writeBatch(db);
+        for (const op of chunk) op(batch);
+        await batch.commit();
+        batchesCommitted += 1;
       }
     }
 
-    await batch.commit();
+    return {
+      uploadedEvidences: diff.evidencesToCreate.length,
+      updatedEvidences: diff.evidencesToUpdate.length,
+      deletedEvidences: diff.evidencesToDelete.length,
+      tombstonesSynced: diff.tombstonesToCreate.length,
+      batchesCommitted,
+    };
   } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.startsWith('FREE_LIMIT_REACHED:') || error.message === 'CLOUD_READ_INCOMPLETE')
+    ) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, rootPath);
   }
 }
 
 export interface CloudSnapshotBundle {
   exists: boolean;
+  complete: boolean;
   profile: CloudProfileData | null;
   indicators: CloudIndicatorData[];
   evidences: CloudEvidenceData[];
+  tombstones: EvidenceTombstone[];
 }
 
 export function subscribeToCloudPortfolio(
@@ -440,17 +873,25 @@ export function subscribeToCloudPortfolio(
   let profileDoc: CloudProfileData | null = null;
   let indicators: CloudIndicatorData[] = [];
   let evidences: CloudEvidenceData[] = [];
+  let tombstones: EvidenceTombstone[] = [];
   let profileReady = false;
   let indReady = false;
   let evReady = false;
+  let tombReady = false;
 
   const emitIfReady = () => {
-    if (!profileReady || !indReady || !evReady) return;
+    if (!profileReady || !indReady || !evReady || !tombReady) return;
     onChange({
-      exists: profileDoc !== null || indicators.length > 0 || evidences.length > 0,
+      exists:
+        profileDoc !== null ||
+        indicators.length > 0 ||
+        evidences.length > 0 ||
+        tombstones.length > 0,
+      complete: true,
       profile: profileDoc,
       indicators,
       evidences,
+      tombstones,
     });
   };
 
@@ -470,15 +911,15 @@ export function subscribeToCloudPortfolio(
     }
   );
 
+  // No artificial limit(50) / limit(200) cap so portfolios with 205, 500, 600+ evidences load completely
   const indQuery = query(
     collection(db, 'users', uid, 'indicators'),
-    where('ownerId', '==', uid),
-    limit(50)
+    where('ownerId', '==', uid)
   );
   const unsubIndicators = onSnapshot(
     indQuery,
     (snap) => {
-      indicators = snap.docs.map((d) => d.data() as CloudIndicatorData);
+      indicators = snap.docs.map(mapCloudIndicatorDoc);
       indReady = true;
       emitIfReady();
     },
@@ -493,16 +934,12 @@ export function subscribeToCloudPortfolio(
 
   const evQuery = query(
     collection(db, 'users', uid, 'evidences'),
-    where('ownerId', '==', uid),
-    limit(200)
+    where('ownerId', '==', uid)
   );
   const unsubEvidences = onSnapshot(
     evQuery,
     (snap) => {
-      evidences = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<CloudEvidenceData, 'id'>),
-      }));
+      evidences = snap.docs.map(mapCloudEvidenceDoc);
       evReady = true;
       emitIfReady();
     },
@@ -515,10 +952,31 @@ export function subscribeToCloudPortfolio(
     }
   );
 
+  const tombQuery = query(
+    collection(db, 'users', uid, 'deletedEvidences'),
+    where('ownerId', '==', uid)
+  );
+  const unsubTombstones = onSnapshot(
+    tombQuery,
+    (snap) => {
+      tombstones = snap.docs.map(mapCloudTombstoneDoc);
+      tombReady = true;
+      emitIfReady();
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, `users/${uid}/deletedEvidences`);
+      } catch (wrapped) {
+        onError(wrapped as Error);
+      }
+    }
+  );
+
   return () => {
     unsubProfile();
     unsubIndicators();
     unsubEvidences();
+    unsubTombstones();
   };
 }
 

@@ -112,9 +112,40 @@ export function countTotalEvidences(records: Record<string, IndicatorRecord>): n
   return total;
 }
 
+export const FREE_SLOT_IDS = ['slot_1', 'slot_2', 'slot_3'] as const;
+export type FreeSlotId = (typeof FREE_SLOT_IDS)[number];
+
 export function canAddMoreEvidences(totalEvidences: number, isActivated: boolean): boolean {
   if (isActivated) return true;
   return totalEvidences < FREE_EVIDENCE_LIMIT;
+}
+
+export function assertCanAddEvidence(
+  totalEvidences: number,
+  isActivated: boolean
+): { ok: true } | { ok: false; reason: 'free_limit_reached'; message: string } {
+  if (isActivated || totalEvidences < FREE_EVIDENCE_LIMIT) {
+    return { ok: true };
+  }
+  return {
+    ok: false,
+    reason: 'free_limit_reached',
+    message: `وصلتَ للحد المجاني (${FREE_EVIDENCE_LIMIT} أدلة). فعّل النسخة الكاملة بكود التفعيل لإضافة المزيد.`,
+  };
+}
+
+export function validatePortfolioLicenseCount(
+  totalEvidences: number,
+  isActivated: boolean
+): { ok: true } | { ok: false; reason: 'free_limit_exceeded'; message: string } {
+  if (isActivated || totalEvidences <= FREE_EVIDENCE_LIMIT) {
+    return { ok: true };
+  }
+  return {
+    ok: false,
+    reason: 'free_limit_exceeded',
+    message: `يحتوي الملف على ${totalEvidences} أدلة، بينما التجربة المجانية تسمح بحد أقصى ${FREE_EVIDENCE_LIMIT} أدلة. فعّل النسخة الكاملة لاستيراد كامل الملف أو رفعه للسحابة.`,
+  };
 }
 
 export function sanitizePaymentConfig(raw?: Partial<PaymentConfig> | null): PaymentConfig {

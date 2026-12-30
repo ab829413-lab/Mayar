@@ -6,6 +6,7 @@ import {
   TRACK_META,
   Track,
   UserProfile,
+  getInstitutionPreset,
 } from '../types';
 import { TOTAL_INDICATORS_COUNT } from '../data/standards';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -30,16 +31,21 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
   const [track, setTrack] = useState<Track>(initialProfile.track);
   const [specialty, setSpecialty] = useState<string>(initialProfile.specialty || SPECIALTIES[0]);
   const [institution, setInstitution] = useState<string>(initialProfile.institution || INSTITUTIONS[0]);
+  const [customInstitution, setCustomInstitution] = useState<string>(
+    initialProfile.institution && !INSTITUTIONS.includes(initialProfile.institution)
+      ? initialProfile.institution
+      : ''
+  );
   const [name, setName] = useState<string>(initialProfile.name);
   const [error, setError] = useState<string>('');
 
+  const effectiveInstitution =
+    institution === '__other__' ? customInstitution.trim() : institution;
+  const preset = getInstitutionPreset(effectiveInstitution);
+
   const handleTrackChange = (nextTrack: Track) => {
     setTrack(nextTrack);
-    if (nextTrack === Track.IN_SERVICE) {
-      setInstitution('أكاديمية الملكة رانيا لتدريب المعلمين');
-    } else if (institution === 'أكاديمية الملكة رانيا لتدريب المعلمين') {
-      setInstitution('الجامعة الأردنية');
-    }
+    // Do NOT force-assign a specific university's name automatically unless user chooses it.
   };
 
   const handleSubmit = (e: React.FormEvent, loadDemo = false) => {
@@ -48,15 +54,26 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
       setError('يرجى اختيار التخصص أو كتابته للمتابعة.');
       return;
     }
+    if (!effectiveInstitution) {
+      setError('يرجى اختيار الجامعة أو كتابة اسمها.');
+      return;
+    }
     setError('');
+    const presetInfo = getInstitutionPreset(effectiveInstitution);
     onComplete(
       {
         name: name.trim(),
         track,
         specialty: specialty.trim(),
-        institution: institution.trim() || (track === Track.IN_SERVICE ? 'أكاديمية الملكة رانيا لتدريب المعلمين' : 'الجامعة الأردنية'),
+        institution: effectiveInstitution,
         cohort: initialProfile.cohort || '2026/2027',
         onboarded: true,
+        institutionConfig: initialProfile.institutionConfig ?? {
+          program: presetInfo.defaultProgram || TRACK_META[track].label,
+          confirmed: false,
+          experienceCount: track === Track.IN_SERVICE ? 2 : presetInfo.suggestedExperienceCount,
+          experiences: [],
+        },
       },
       loadDemo
     );
@@ -104,27 +121,27 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 <div className="flex items-start gap-4 py-4">
                   <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
                   <div>
-                    <dt className="text-sm font-semibold text-ink">بنك أدلة مخصص لكل معيار وتخصص</dt>
+                    <dt className="text-sm font-semibold text-ink">بنك أفكار إرشادية للشواهد</dt>
                     <dd className="mt-1 text-sm text-ink-secondary">
-                      إجابة عملية ومباشرة على السؤال الأكثر تكراراً: «شو الدليل المناسب لكل مؤشر؟» مع أمثلة تناسب الصف الأردني.
+                      45 فكرة عامة لجميع التخصصات، إضافة إلى 5 أمثلة متخصصة لكل تخصص من التخصصات الـ12 لمساعدتك على اختيار شاهد مناسب من صفك.
                     </dd>
                   </div>
                 </div>
                 <div className="flex items-start gap-4 py-4">
                   <FolderGit2 className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
                   <div>
-                    <dt className="text-sm font-semibold text-ink">منظم Google Drive وOneDrive وSway وفاحص الروابط</dt>
+                    <dt className="text-sm font-semibold text-ink">مخطط مجلدات وفاحص لصيغة الروابط</dt>
                     <dd className="mt-1 text-sm text-ink-secondary">
-                      تسمية موحدة للملفات وتنبيه فوري لمشاكل صلاحيات المشاركة التي تمنع المشرف من فتح أدلتك.
+                      تسمية موحدة للملفات وفحص لصيغة الرابط مع تذكير بمراجعة صلاحيات المشاركة يدوياً (لا يفحص صلاحية الفتح تلقائياً).
                     </dd>
                   </div>
                 </div>
                 <div className="flex items-start gap-4 py-4">
                   <FileSpreadsheet className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
                   <div>
-                    <dt className="text-sm font-semibold text-ink">بيان ختامي جاهز للتصدير إلى Word وExcel</dt>
+                    <dt className="text-sm font-semibold text-ink">بيان تنظيمي مقترح للتصدير إلى Word (.doc) وCSV</dt>
                     <dd className="mt-1 text-sm text-ink-secondary">
-                      يُبنى جدولك النهائي تلقائياً من أدلتك وكلماتك أنت فقط، ليبقى ملفك أصيلاً وخاصاً بك تماماً.
+                      يُبنى جدولك من مدخلاتك الخاصة فقط — لا تفحص المنصة الأصالة أو الاستلال، ولا تغني عن مراجعة متطلبات جامعتك.
                     </dd>
                   </div>
                 </div>
@@ -134,7 +151,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
             <div className="flex items-start gap-3 text-xs leading-relaxed text-ink-muted">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
               <p>
-                تُحفظ بياناتك محلياً على جهازك كخيار افتراضي، مع خيار المزامنة السحابية عبر Google بين الجوال والحاسوب دون تخزين بريدك أو رقم هاتفك في قاعدة البيانات.
+                تُحفظ بياناتك محلياً على جهازك كخيار افتراضي، مع خيار المزامنة السحابية عبر Google بين الجوال والحاسوب. قد يُحفظ الاسم الاختياري الذي تدخله ضمن مستند ملفك، بينما لا نُخزّن بريدك الإلكتروني أو رقم هاتفك داخل مستندات الملف.
               </p>
             </div>
           </div>
@@ -211,7 +228,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 </label>
                 <select
                   id="onb-institution"
-                  value={institution}
+                  value={INSTITUTIONS.includes(institution) ? institution : '__other__'}
                   onChange={(e) => setInstitution(e.target.value)}
                   className="mt-1.5 w-full rounded-lg border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink focus:border-accent"
                 >
@@ -220,7 +237,25 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                       {inst}
                     </option>
                   ))}
+                  <option value="__other__">جامعة أو جهة أخرى (اكتب الاسم)</option>
                 </select>
+                {institution === '__other__' ? (
+                  <input
+                    type="text"
+                    value={customInstitution}
+                    onChange={(e) => setCustomInstitution(e.target.value)}
+                    placeholder="اكتب اسم الجامعة أو المؤسسة"
+                    aria-label="اسم الجامعة أو المؤسسة"
+                    className="mt-2 w-full rounded-lg border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-accent"
+                  />
+                ) : null}
+                <p
+                  className={`mt-1.5 rounded-lg px-3 py-2 text-xs leading-relaxed ${
+                    preset.verified ? 'bg-canvas text-ink-secondary' : 'bg-warn-soft text-warn'
+                  }`}
+                >
+                  {preset.sourceNote} يمكنك تعديل عدد الخبرات وأسماءها ومددها لاحقاً من «الإعدادات».
+                </p>
               </div>
 
               {/* Optional Name */}

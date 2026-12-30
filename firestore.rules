@@ -52,6 +52,27 @@ service cloud.firestore {
         && code.matches('^[0-9]+\\.[0-9]+\\.[0-9]+$');
     }
 
+    function hasActiveLicense(userId) {
+      return exists(/databases/$(database)/documents/licenses/$(userId))
+        && get(/databases/$(database)/documents/licenses/$(userId)).data.status == 'active';
+    }
+
+    function isFreeSlotId(slotId) {
+      return slotId in ['slot_1', 'slot_2', 'slot_3'];
+    }
+
+    function holdsFreeSlotAfter(userId, evidenceId, slotId) {
+      return existsAfter(/databases/$(database)/documents/users/$(userId)/freeSlots/$(slotId))
+        && getAfter(/databases/$(database)/documents/users/$(userId)/freeSlots/$(slotId)).data.ownerId == userId
+        && getAfter(/databases/$(database)/documents/users/$(userId)/freeSlots/$(slotId)).data.evidenceId == evidenceId;
+    }
+
+    function hasValidFreeSlotAfter(userId, evidenceId) {
+      return holdsFreeSlotAfter(userId, evidenceId, 'slot_1')
+        || holdsFreeSlotAfter(userId, evidenceId, 'slot_2')
+        || holdsFreeSlotAfter(userId, evidenceId, 'slot_3');
+    }
+
     // Validation Blueprint: PortfolioProfile
     function isValidPortfolioProfile(data) {
       return data.keys().hasAll([
@@ -77,18 +98,19 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Validation Blueprint: IndicatorState
+    // Validation Blueprint: IndicatorState (optional clientUpdatedAt for backward compatibility)
     function isValidIndicatorState(data) {
       return data.keys().hasAll(['ownerId', 'indicatorCode', 'mastery', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'indicatorCode', 'mastery', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'indicatorCode', 'mastery', 'createdAt', 'updatedAt', 'clientUpdatedAt'])
         && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
         && isValidIndicatorCode(data.indicatorCode)
         && data.mastery is string && data.mastery in ['none', 'working_towards', 'working_at', 'exceeding']
+        && (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is int && data.clientUpdatedAt >= 0))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    // Validation Blueprint: EvidenceDoc
+    // Validation Blueprint: EvidenceDoc (optional clientUpdatedAt for backward compatibility)
     function isValidEvidenceDoc(data) {
       return data.keys().hasAll([
           'ownerId', 'indicatorCode', 'title', 'type', 'experience',
@@ -98,7 +120,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'indicatorCode', 'title', 'type', 'experience',
           'date', 'link', 'artifactCode', 'reflection', 'mentorFeedback',
-          'createdAt', 'updatedAt'
+          'createdAt', 'updatedAt', 'clientUpdatedAt'
         ])
         && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
         && isValidIndicatorCode(data.indicatorCode)
@@ -113,7 +135,28 @@ service cloud.firestore {
         && data.artifactCode is string && data.artifactCode.size() >= 1 && data.artifactCode.size() <= 120
         && data.reflection is string && data.reflection.size() >= 1 && data.reflection.size() <= 2000
         && data.mentorFeedback is string && data.mentorFeedback.size() <= 1000
+        && (!('clientUpdatedAt' in data) || (data.clientUpdatedAt is int && data.clientUpdatedAt >= 0))
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: EvidenceTombstone
+    function isValidEvidenceTombstone(data) {
+      return data.keys().hasAll(['ownerId', 'evidenceId', 'indicatorCode', 'deletedAtMs', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'evidenceId', 'indicatorCode', 'deletedAtMs', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && isValidId(data.evidenceId)
+        && isValidIndicatorCode(data.indicatorCode)
+        && data.deletedAtMs is int && data.deletedAtMs >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: FreeEvidenceSlot (enforces 3-evidence free limit server-side)
+    function isValidFreeSlot(data) {
+      return data.keys().hasAll(['ownerId', 'evidenceId', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'evidenceId', 'updatedAt'])
+        && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && isValidId(data.evidenceId)
         && data.updatedAt is timestamp;
     }
 
@@ -173,7 +216,7 @@ service cloud.firestore {
       return existsAfter(/databases/$(database)/documents/users/$(userId));
     }
 
-    // Owner-only user portfolio profile (no PII stored)
+    // Owner-only user portfolio profile (optional display name may be stored; email and phone are not stored here)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
       allow list: if false;
@@ -224,13 +267,14 @@ service cloud.firestore {
           && incoming().indicatorCode == existing().indicatorCode
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['mastery', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['mastery', 'updatedAt', 'clientUpdatedAt'])
           && hasParentProfileAfter(userId);
 
         allow delete: if isVerifiedOwner(userId) && isValidId(indicatorKey);
       }
 
       // Subcollection: classroom evidence artifacts mapped to standards
+      // Unlicensed users are enforced server-side to at most 3 occupied freeSlots (slot_1..slot_3)
       match /evidences/{evidenceId} {
         allow get: if isSignedIn()
           && isValidId(userId)
@@ -247,7 +291,12 @@ service cloud.firestore {
           && incoming().ownerId == userId
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && hasParentProfileAfter(userId);
+          && hasParentProfileAfter(userId)
+          && (
+            isAdmin()
+            || hasActiveLicense(userId)
+            || hasValidFreeSlotAfter(userId, evidenceId)
+          );
 
         allow update: if isVerifiedOwner(userId)
           && isValidId(evidenceId)
@@ -257,11 +306,79 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'indicatorCode', 'title', 'type', 'experience', 'date',
-            'link', 'artifactCode', 'reflection', 'mentorFeedback', 'updatedAt'
+            'link', 'artifactCode', 'reflection', 'mentorFeedback',
+            'updatedAt', 'clientUpdatedAt'
           ])
           && hasParentProfileAfter(userId);
 
         allow delete: if isVerifiedOwner(userId) && isValidId(evidenceId);
+      }
+
+      // Subcollection: deletion tombstones for cross-device delete propagation
+      match /deletedEvidences/{evidenceId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(evidenceId)
+          && request.auth.uid == userId;
+
+        allow list: if isSignedIn()
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(evidenceId)
+          && isValidEvidenceTombstone(incoming())
+          && incoming().ownerId == userId
+          && incoming().evidenceId == evidenceId
+          && incoming().updatedAt == request.time
+          && hasParentProfileAfter(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(evidenceId)
+          && isValidEvidenceTombstone(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().evidenceId == existing().evidenceId
+          && incoming().deletedAtMs >= existing().deletedAtMs
+          && incoming().updatedAt == request.time
+          && hasParentProfileAfter(userId);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(evidenceId);
+      }
+
+      // Subcollection: 3 bounded free evidence slots (slot_1, slot_2, slot_3)
+      match /freeSlots/{slotId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isFreeSlotId(slotId)
+          && request.auth.uid == userId;
+
+        allow list: if isSignedIn()
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isFreeSlotId(slotId)
+          && isValidFreeSlot(incoming())
+          && incoming().ownerId == userId
+          && incoming().updatedAt == request.time
+          && hasParentProfileAfter(userId)
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/evidences/$(incoming().evidenceId));
+
+        allow update: if isVerifiedOwner(userId)
+          && isFreeSlotId(slotId)
+          && isValidFreeSlot(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && hasParentProfileAfter(userId)
+          && (
+            incoming().evidenceId == existing().evidenceId
+            || !existsAfter(/databases/$(database)/documents/users/$(userId)/evidences/$(existing().evidenceId))
+          )
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/evidences/$(incoming().evidenceId));
+
+        allow delete: if isVerifiedOwner(userId)
+          && isFreeSlotId(slotId)
+          && !existsAfter(/databases/$(database)/documents/users/$(userId)/evidences/$(existing().evidenceId));
       }
     }
 

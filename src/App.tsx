@@ -11,30 +11,44 @@ import {
 import { calculateProgressStats } from './utils/portfolio';
 import {
   buildPortfolioStateFromCloud,
-  isLocalPortfolioNonEmpty,
+  getLocalDateString,
 } from './utils/cloudSync';
+import { getFriendlySyncInfo } from './utils/syncStatus';
 import {
   FontSizePreference,
+  LoadPortfolioResult,
   createDemoState,
   createInitialState,
+  createRecoverySnapshot,
   loadFontSizePreference,
-  loadPortfolioState,
+  loadPortfolioStateWithStatus,
+  restoreLastGoodSnapshot,
   saveFontSizePreference,
   savePortfolioState,
+  triggerFileDownload,
 } from './utils/storage';
 import {
   DEFAULT_PAYMENT_CONFIG,
   FREE_EVIDENCE_LIMIT,
   PaymentConfig,
+  assertCanAddEvidence,
   buildWhatsAppPaymentUrl,
-  canAddMoreEvidences,
   countTotalEvidences,
   isAdminEmail,
   loadOfflineLicenseCache,
   saveOfflineLicenseCache,
+  validatePortfolioLicenseCount,
 } from './utils/licensing';
 import {
+  ConflictResolutionChoice,
+  SyncComparisonResult,
+  applyConflictResolutions,
+  comparePortfolios,
+  mergePortfolios,
+} from './utils/syncEngine';
+import {
   deleteCloudEvidence,
+  fetchAllCloudPortfolio,
   getPaymentConfig,
   redeemActivationCode,
   saveCloudEvidence,
@@ -43,14 +57,16 @@ import {
   signInWithGoogle,
   signOutCloud,
   subscribeToAuth,
-  subscribeToCloudPortfolio,
   subscribeToLicense,
   uploadFullPortfolioToCloud,
 } from './services/firebase';
 import { TopBar } from './components/TopBar';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { DashboardView } from './components/DashboardView';
+import { MyEvidencesSection, MyEvidencesView } from './components/MyEvidencesView';
+import { ProfileHubView } from './components/ProfileHubView';
 import { OnboardingView } from './components/OnboardingView';
 import { StandardsView } from './components/StandardsView';
-import { EvidenceBankView } from './components/EvidenceBankView';
 import { FinalStatementView } from './components/FinalStatementView';
 import { OneDrivePlannerView } from './components/OneDrivePlannerView';
 import {
@@ -64,6 +80,7 @@ import {
 } from './components/SettingsModal';
 import { ActivationModal } from './components/ActivationModal';
 import { AdminPage } from './components/AdminPage';
+import { SyncConflictModal } from './components/SyncConflictModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
@@ -93,25 +110,60 @@ function formatCloudErrorMessage(err: unknown, fallback: string): string {
 }
 
 export default function App() {
+  const initialLoadRef = useRef<LoadPortfolioResult | null>(null);
+  if (initialLoadRef.current === null) {
+    initialLoadRef.current = loadPortfolioStateWithStatus();
+  }
+
   const [state, setState] = useState<PortfolioState>(() => {
-    const loaded = loadPortfolioState();
+    const loaded = initialLoadRef.current!.state;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1' && !loaded.profile.onboarded) {
+    if (
+      initialLoadRef.current!.status !== 'corrupted' &&
+      params.get('autostart') === '1' &&
+      !loaded.profile.onboarded
+    ) {
       return createDemoState();
     }
     return loaded;
   });
+
+  const [corruptedRecovery, setCorruptedRecovery] = useState<{
+    rawCorrupted?: string;
+    lastGoodAvailable: boolean;
+    message: string;
+  } | null>(() =>
+    initialLoadRef.current!.status === 'corrupted'
+      ? {
+          rawCorrupted: initialLoadRef.current!.rawCorrupted,
+          lastGoodAvailable: initialLoadRef.current!.lastGoodAvailable,
+          message:
+            initialLoadRef.current!.error ||
+            'تعذّر قراءة البيانات المحلية السابقة. لم يُمسح الملف لحماية بياناتك.',
+        }
+      : null
+  );
+  const [localSaveError, setLocalSaveError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | undefined>(() => state.lastSyncedAt);
+  const [pendingConflict, setPendingConflict] = useState<{
+    cloudState: PortfolioState;
+    comparison: SyncComparisonResult;
+  } | null>(null);
+  const [conflictModalOpen, setConflictModalOpen] = useState(false);
+  const [conflictBusy, setConflictBusy] = useState(false);
 
   const stateRef = useRef(state);
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>(ActiveTab.STANDARDS);
-  const [selectedCode, setSelectedCode] = useState<string>('2.4.2');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(ActiveTab.HOME);
+  const [evidencesSection, setEvidencesSection] = useState<MyEvidencesSection>('list');
+  const [selectedCode, setSelectedCode] = useState<string>('1.1.1');
   const [evidenceModalOpen, setEvidenceModalOpen] = useState(false);
   const [evidenceDraft, setEvidenceDraft] = useState<EvidenceDraftInitial | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialSection, setSettingsInitialSection] = useState<'profile' | 'backup'>('profile');
   const [activationOpen, setActivationOpen] = useState(false);
   const [activationReason, setActivationReason] = useState<string | null>(null);
   const [onAdminRoute, setOnAdminRoute] = useState<boolean>(() =>
@@ -148,8 +200,15 @@ export default function App() {
   const notify = useCallback((msg: string) => setToastMsg(msg), []);
 
   useEffect(() => {
-    savePortfolioState(state);
-  }, [state]);
+    // Do NOT overwrite corrupted localStorage until the user explicitly recovers or clears it!
+    if (corruptedRecovery) return;
+    const result = savePortfolioState(state);
+    if (result.ok) {
+      setLocalSaveError(null);
+    } else {
+      setLocalSaveError(result.message);
+    }
+  }, [state, corruptedRecovery]);
 
   useEffect(() => {
     document.documentElement.dataset.fontSize = fontSize;
@@ -210,40 +269,81 @@ export default function App() {
     };
   }, [activationOpen, onAdminRoute]);
 
-  // Listen to Cloud Firestore portfolio when signed in (read-only snapshot; never writes here)
+  const isAdminUserRef = useRef(false);
+  const licenseActiveRef = useRef(false);
+
+  // On sign-in: fetch ALL pages via cursor pagination and compare local vs cloud safely.
+  // NEVER auto-overwrite local state with incoming Firebase snapshots!
   useEffect(() => {
     if (!authReady || !authUser) return;
-    setCloudStatus('syncing');
+    let cancelled = false;
+    setCloudStatus('loading');
     setCloudError(null);
 
-    const unsubscribe = subscribeToCloudPortfolio(
-      authUser.uid,
-      (bundle) => {
-        if (bundle.exists) {
-          const nextState = buildPortfolioStateFromCloud(
-            bundle.profile ? bundle.profile : { onboarded: true },
-            bundle.indicators,
-            bundle.evidences
-          );
-          if (!bundle.profile) {
-            nextState.profile.onboarded = true;
-          }
-          setState(nextState);
+    void (async () => {
+      try {
+        const remote = await fetchAllCloudPortfolio(authUser.uid);
+        if (cancelled) return;
+
+        if (!remote.complete) {
+          setCloudStatus('partial');
+          setCloudError('تعذّر تحميل جميع صفحات النسخة السحابية. لم تُعدَّل أو تُحذف أي بيانات.');
+          return;
+        }
+
+        const cloudState = buildPortfolioStateFromCloud(
+          remote.profile ? remote.profile : { onboarded: remote.exists },
+          remote.indicators,
+          remote.evidences,
+          remote.tombstones
+        );
+        if (remote.exists && !remote.profile) {
+          cloudState.profile.onboarded = true;
+        }
+
+        const localState = stateRef.current;
+        const comparison = comparePortfolios(localState, cloudState);
+
+        if (comparison.status === 'empty') {
+          setCloudStatus('idle');
+          setCloudError(null);
+          setPendingConflict(null);
+          setOnboardingCloudMsg('لم يُعثر على ملف مزامن لهذا الحساب بعد — أكمل الإعداد للبدء.');
+        } else if (comparison.status === 'identical') {
+          const now = Date.now();
+          setPendingConflict(null);
+          setConflictModalOpen(false);
+          setLastSyncedAt(now);
+          setState((prev) => ({ ...prev, lastSyncedAt: now }));
           setCloudStatus('synced');
           setCloudError(null);
           setOnboardingCloudMsg(null);
-        } else if (isLocalPortfolioNonEmpty(stateRef.current)) {
+        } else if (comparison.status === 'local_only') {
+          setPendingConflict(null);
           setCloudStatus('needs_upload');
           setCloudError(null);
           setOnboardingCloudMsg(null);
           notify('تم تسجيل الدخول! افتح الإعدادات لرفع بياناتك المحلية إلى السحابة.');
-        } else {
-          setCloudStatus('idle');
+        } else if (comparison.status === 'cloud_only') {
+          const now = Date.now();
+          const hydrated: PortfolioState = { ...cloudState, lastSyncedAt: now };
+          setPendingConflict(null);
+          setConflictModalOpen(false);
+          setLastSyncedAt(now);
+          setState(hydrated);
+          setCloudStatus('synced');
           setCloudError(null);
-          setOnboardingCloudMsg('لم يُعثر على ملف مزامن لهذا الحساب بعد — أكمل الإعداد للبدء.');
+          setOnboardingCloudMsg(null);
+        } else {
+          // BOTH local and cloud contain data with differences -> ask user BEFORE replacing or merging!
+          setPendingConflict({ cloudState, comparison });
+          setCloudStatus('conflict');
+          setCloudError(null);
+          setOnboardingCloudMsg(null);
+          setConflictModalOpen(true);
         }
-      },
-      (err) => {
+      } catch (err) {
+        if (cancelled) return;
         const msg = formatCloudErrorMessage(
           err,
           'تعذّرت قراءة النسخة السحابية حالياً؛ بياناتك المحلية محفوظة.'
@@ -251,20 +351,49 @@ export default function App() {
         setCloudStatus('error');
         setCloudError(msg);
       }
-    );
+    })();
 
-    return () => unsubscribe();
+    return () => {
+      cancelled = true;
+    };
   }, [authReady, authUser, notify]);
 
   const runCloudMutation = useCallback(
-    async (task: (uid: string) => Promise<void>, onErrorFallback: string) => {
+    async (
+      task: (uid: string) => Promise<void>,
+      onErrorFallback: string,
+      onSuccessMessage?: string
+    ) => {
       if (!authUser) return;
       setCloudStatus('syncing');
       setCloudError(null);
       try {
         await task(authUser.uid);
+        const now = Date.now();
+        setLastSyncedAt(now);
+        setState((prev) => ({ ...prev, lastSyncedAt: now }));
         setCloudStatus('synced');
+        if (onSuccessMessage) {
+          notify(onSuccessMessage);
+        }
       } catch (err) {
+        const raw = err instanceof Error ? err.message : String(err ?? '');
+        if (raw.startsWith('FREE_LIMIT_REACHED:')) {
+          setCloudStatus('error');
+          const limitMsg = `وصلت للحد المجاني (${FREE_EVIDENCE_LIMIT} أدلة). فعّل النسخة الكاملة للمزامنة والرفع.`;
+          setCloudError(limitMsg);
+          notify(limitMsg);
+          setActivationReason(limitMsg);
+          setActivationOpen(true);
+          return;
+        }
+        if (raw === 'CLOUD_READ_INCOMPLETE') {
+          setCloudStatus('partial');
+          const msg = 'تعذّر التحقق من اكتمال صفحات حسابك؛ أُلغي الحذف/الاستبدال لحماية بياناتك.';
+          setCloudError(msg);
+          notify(msg);
+          return;
+        }
         const msg = formatCloudErrorMessage(err, onErrorFallback);
         setCloudStatus('error');
         setCloudError(msg);
@@ -309,13 +438,44 @@ export default function App() {
 
   const handleUploadLocalToCloud = useCallback(async () => {
     if (!authUser) return;
+    const activatedNow = Boolean(isAdminUserRef.current || licenseActiveRef.current);
+    const localCount = countTotalEvidences(stateRef.current.records);
+    const licenseCheck = validatePortfolioLicenseCount(localCount, activatedNow);
+    if (!licenseCheck.ok) {
+      setActivationReason(licenseCheck.message);
+      setActivationOpen(true);
+      notify(licenseCheck.message);
+      return;
+    }
+
     setCloudStatus('syncing');
     setCloudError(null);
     try {
-      await uploadFullPortfolioToCloud(authUser.uid, stateRef.current);
+      await uploadFullPortfolioToCloud(authUser.uid, stateRef.current, {
+        isActivated: activatedNow,
+      });
+      const now = Date.now();
+      setLastSyncedAt(now);
+      setState((prev) => ({ ...prev, lastSyncedAt: now }));
       setCloudStatus('synced');
-      notify('تم رفع ومزامنة ملفك مع السحابة بنجاح.');
+      notify('تم رفع ومزامنة ملفك بالكامل مع السحابة بنجاح.');
     } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err ?? '');
+      if (raw.startsWith('FREE_LIMIT_REACHED:')) {
+        const msg = `وصلت للحد المجاني (${FREE_EVIDENCE_LIMIT} أدلة). فعّل النسخة الكاملة للمزامنة والرفع.`;
+        setCloudStatus('error');
+        setCloudError(msg);
+        setActivationReason(msg);
+        setActivationOpen(true);
+        return;
+      }
+      if (raw === 'CLOUD_READ_INCOMPLETE') {
+        const msg = 'تعذّر التحقق من اكتمال صفحات السحابة؛ لم يُرفع أو يُحذف أي ملف.';
+        setCloudStatus('partial');
+        setCloudError(msg);
+        notify(msg);
+        return;
+      }
       const msg = formatCloudErrorMessage(
         err,
         'تعذّر رفع البيانات للسحابة حالياً. بقيت بياناتك محفوظة محلياً.'
@@ -338,11 +498,55 @@ export default function App() {
 
   const isAdminUser = isAdminEmail(authUser?.email);
   const isActivated = Boolean(isAdminUser || licenseActive);
+  useEffect(() => {
+    isAdminUserRef.current = isAdminUser;
+    licenseActiveRef.current = licenseActive;
+  }, [isAdminUser, licenseActive]);
 
   const openActivationModal = useCallback((reason?: string) => {
     setActivationReason(reason || null);
     setActivationOpen(true);
   }, []);
+
+  const openSettings = useCallback((section: 'profile' | 'backup' = 'profile') => {
+    setSettingsInitialSection(section);
+    setSettingsOpen(true);
+  }, []);
+
+  const friendlySyncInfo = useMemo(
+    () => getFriendlySyncInfo(Boolean(authUser), cloudStatus, lastSyncedAt),
+    [authUser, cloudStatus, lastSyncedAt]
+  );
+
+  const lastActiveCode = useMemo(() => {
+    let latestCode = '';
+    let latestTime = 0;
+    for (const [code, rec] of Object.entries(state.records)) {
+      if (rec.evidences.length === 0 && rec.mastery === MasteryLevel.NONE) continue;
+      if ((rec.updatedAt ?? 0) > latestTime) {
+        latestTime = rec.updatedAt ?? 0;
+        latestCode = code;
+      }
+      for (const ev of rec.evidences) {
+        const t = ev.updatedAt ?? ev.createdAtMs ?? 0;
+        if (t >= latestTime) {
+          latestTime = t;
+          latestCode = ev.indicatorCode;
+        }
+      }
+    }
+    return latestCode;
+  }, [state.records]);
+
+  const handleQuickBackupDownload = useCallback(() => {
+    const json = JSON.stringify(stateRef.current, null, 2);
+    triggerFileDownload(
+      `miyar-backup-${getLocalDateString()}.json`,
+      json,
+      'application/json;charset=utf-8'
+    );
+    notify('تم تنزيل نسخة احتياطية من ملفك بنجاح.');
+  }, [notify]);
 
   const handleRedeemCode = useCallback(
     async (rawCode: string) => {
@@ -365,14 +569,109 @@ export default function App() {
     return map;
   }, [state.records]);
 
+  const handleResolveConflictLocal = useCallback(async () => {
+    if (!authUser || !pendingConflict) return;
+    setConflictBusy(true);
+    try {
+      createRecoverySnapshot(stateRef.current, 'قبل اعتماد النسخة المحلية ومزامنتها');
+      const activatedNow = Boolean(isAdminUserRef.current || licenseActiveRef.current);
+      const licenseCheck = validatePortfolioLicenseCount(
+        countTotalEvidences(stateRef.current.records),
+        activatedNow
+      );
+      if (!licenseCheck.ok) {
+        setConflictBusy(false);
+        setActivationReason(licenseCheck.message);
+        setActivationOpen(true);
+        return;
+      }
+      await uploadFullPortfolioToCloud(authUser.uid, stateRef.current, {
+        isActivated: activatedNow,
+      });
+      const now = Date.now();
+      setLastSyncedAt(now);
+      setState((prev) => ({ ...prev, lastSyncedAt: now }));
+      setPendingConflict(null);
+      setConflictModalOpen(false);
+      setCloudStatus('synced');
+      notify('تم اعتماد نسختك المحلية ورفعها للسحابة بنجاح (مع نسخة استرجاع محلية).');
+    } catch (err) {
+      const msg = formatCloudErrorMessage(err, 'تعذّر رفع النسخة المحلية حالياً.');
+      setCloudStatus('error');
+      setCloudError(msg);
+      notify(msg);
+    } finally {
+      setConflictBusy(false);
+    }
+  }, [authUser, pendingConflict, notify]);
+
+  const handleResolveConflictCloud = useCallback(() => {
+    if (!pendingConflict) return;
+    createRecoverySnapshot(stateRef.current, 'قبل استبدال المحلي بالنسخة السحابية');
+    const now = Date.now();
+    setState({ ...pendingConflict.cloudState, lastSyncedAt: now });
+    setLastSyncedAt(now);
+    setPendingConflict(null);
+    setConflictModalOpen(false);
+    setCloudStatus('synced');
+    notify('تم اعتماد النسخة السحابية (وحفظ نسخة استرجاع محلية من نسختك السابقة).');
+  }, [pendingConflict, notify]);
+
+  const handleResolveConflictMerge = useCallback(
+    async (choices: Record<string, ConflictResolutionChoice>) => {
+      if (!authUser || !pendingConflict) return;
+      setConflictBusy(true);
+      try {
+        createRecoverySnapshot(stateRef.current, 'قبل دمج النسخة المحلية والسحابية');
+        const merged = mergePortfolios(stateRef.current, pendingConflict.cloudState, 'local');
+        const resolved = applyConflictResolutions(merged.state, merged.conflicts, choices);
+        const activatedNow = Boolean(isAdminUserRef.current || licenseActiveRef.current);
+        const mergedCount = countTotalEvidences(resolved.records);
+        const licenseCheck = validatePortfolioLicenseCount(mergedCount, activatedNow);
+        if (!licenseCheck.ok) {
+          setConflictBusy(false);
+          setActivationReason(
+            `بعد دمج النسختين يصبح العدد ${mergedCount} أدلة، بينما الحد المجاني ${FREE_EVIDENCE_LIMIT} أدلة. فعّل النسخة الكاملة أو اختر إحدى النسختين.`
+          );
+          setActivationOpen(true);
+          return;
+        }
+        const now = Date.now();
+        const finalState: PortfolioState = { ...resolved, lastSyncedAt: now };
+        setState(finalState);
+        await uploadFullPortfolioToCloud(authUser.uid, finalState, {
+          isActivated: activatedNow,
+        });
+        setLastSyncedAt(now);
+        setPendingConflict(null);
+        setConflictModalOpen(false);
+        setCloudStatus('synced');
+        notify('تم دمج النسختين ومزامنتهما بأمان (مع حفظ نسخة استرجاع محلية).');
+      } catch (err) {
+        const msg = formatCloudErrorMessage(
+          err,
+          'تم الدمج محلياً وتعذّرت مزامنته للسحابة حالياً.'
+        );
+        setCloudStatus('error');
+        setCloudError(msg);
+        notify(msg);
+      } finally {
+        setConflictBusy(false);
+      }
+    },
+    [authUser, pendingConflict, notify]
+  );
+
   const handleOnboardingComplete = (profile: UserProfile, loadDemo: boolean) => {
     if (loadDemo) {
       const demo = createDemoState(profile);
       setState(demo);
       notify('تم تحميل النموذج التجريبي لتبدأ الاستكشاف فوراً.');
-      if (authUser) {
+      if (authUser && isActivated) {
         void runCloudMutation(
-          (uid) => uploadFullPortfolioToCloud(uid, demo),
+          async (uid) => {
+            await uploadFullPortfolioToCloud(uid, demo, { isActivated: true });
+          },
           'حُفظ النموذج محلياً وتعذّرت مزامنته حالياً.'
         );
       }
@@ -395,13 +694,22 @@ export default function App() {
   };
 
   const handleSelectTab = (tab: ActiveTab) => {
-    setActiveTab(tab);
+    if (tab === ActiveTab.BANK) {
+      setEvidencesSection('bank');
+      setActiveTab(ActiveTab.EVIDENCES);
+    } else if (tab === ActiveTab.EVIDENCES) {
+      setEvidencesSection('list');
+      setActiveTab(ActiveTab.EVIDENCES);
+    } else {
+      setActiveTab(tab);
+    }
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleSetMastery = (code: string, mastery: MasteryLevel) => {
     const snapshotProfile = stateRef.current.profile;
     const snapshotChecklist = stateRef.current.checklist;
+    const now = Date.now();
 
     setState((prev) => {
       const existing = prev.records[code] ?? { mastery: MasteryLevel.NONE, evidences: [] };
@@ -412,6 +720,7 @@ export default function App() {
           [code]: {
             ...existing,
             mastery,
+            updatedAt: now,
           },
         },
       };
@@ -419,7 +728,7 @@ export default function App() {
 
     if (authUser) {
       void runCloudMutation(
-        (uid) => saveCloudMastery(uid, code, mastery, snapshotProfile, snapshotChecklist),
+        (uid) => saveCloudMastery(uid, code, mastery, snapshotProfile, snapshotChecklist, now),
         'حُفظ التقييم محلياً وتعذّرت مزامنته حالياً.'
       );
     }
@@ -427,13 +736,15 @@ export default function App() {
 
   const handleOpenAddEvidence = (code?: string, suggestion?: BankEvidenceIdea) => {
     const currentTotal = countTotalEvidences(stateRef.current.records);
-    if (!canAddMoreEvidences(currentTotal, isActivated)) {
+    const guard = assertCanAddEvidence(currentTotal, isActivated);
+    if (!guard.ok) {
       openActivationModal(
         `وصلت للحد المجاني (${FREE_EVIDENCE_LIMIT} أدلة). فعّل النسخة الكاملة دفعة واحدة لإضافة أدلة غير محدودة وتصدير ملفك.`
       );
       return;
     }
-    const targetCode = code || selectedCode || '2.4.2';
+    const targetCode = code ?? '';
+    setToastMsg(null);
     setEvidenceDraft({
       indicatorCode: targetCode,
       title: suggestion?.title || '',
@@ -441,11 +752,13 @@ export default function App() {
       experience: suggestion?.recommendedExperience,
       reflection: '',
       link: '',
+      isSuggestion: Boolean(suggestion),
     });
     setEvidenceModalOpen(true);
   };
 
   const handleEditEvidence = (item: EvidenceItem) => {
+    setToastMsg(null);
     setEvidenceDraft({
       editingId: item.id,
       indicatorCode: item.indicatorCode,
@@ -456,7 +769,7 @@ export default function App() {
       link: item.link,
       reflection: item.reflection,
       mentorFeedback: item.mentorFeedback || '',
-      mastery: state.records[item.indicatorCode]?.mastery ?? MasteryLevel.WORKING_AT,
+      mastery: state.records[item.indicatorCode]?.mastery ?? MasteryLevel.NONE,
     });
     setEvidenceModalOpen(true);
   };
@@ -465,15 +778,24 @@ export default function App() {
     const snapshotProfile = stateRef.current.profile;
     const snapshotChecklist = stateRef.current.checklist;
     const existingForIndicator = stateRef.current.records[item.indicatorCode]?.evidences ?? [];
-    const isEditingExisting = existingForIndicator.some((e) => e.id === item.id);
-    if (!isEditingExisting && !canAddMoreEvidences(countTotalEvidences(stateRef.current.records), isActivated)) {
-      setEvidenceModalOpen(false);
-      setEvidenceDraft(null);
-      openActivationModal(
-        `وصلت للحد المجاني (${FREE_EVIDENCE_LIMIT} أدلة). فعّل النسخة الكاملة دفعة واحدة لإضافة المزيد.`
-      );
-      return;
+    const existingItem = existingForIndicator.find((e) => e.id === item.id);
+    const isEditingExisting = Boolean(existingItem);
+    if (!isEditingExisting) {
+      const guard = assertCanAddEvidence(countTotalEvidences(stateRef.current.records), isActivated);
+      if (!guard.ok) {
+        setEvidenceModalOpen(false);
+        setEvidenceDraft(null);
+        openActivationModal(guard.message);
+        return;
+      }
     }
+
+    const now = Date.now();
+    const stampedItem: EvidenceItem = {
+      ...item,
+      createdAtMs: existingItem?.createdAtMs ?? now,
+      updatedAt: now,
+    };
 
     setState((prev) => {
       const existing = prev.records[item.indicatorCode] ?? {
@@ -482,8 +804,8 @@ export default function App() {
       };
       const isEditing = existing.evidences.some((e) => e.id === item.id);
       const nextEvidences = isEditing
-        ? existing.evidences.map((e) => (e.id === item.id ? item : e))
-        : [...existing.evidences, item];
+        ? existing.evidences.map((e) => (e.id === item.id ? stampedItem : e))
+        : [...existing.evidences, stampedItem];
 
       return {
         ...prev,
@@ -492,6 +814,7 @@ export default function App() {
           [item.indicatorCode]: {
             mastery,
             evidences: nextEvidences,
+            updatedAt: now,
           },
         },
       };
@@ -500,13 +823,23 @@ export default function App() {
     setSelectedCode(item.indicatorCode);
     setEvidenceModalOpen(false);
     setEvidenceDraft(null);
-    notify('تم حفظ الدليل وتحديث البيان الختامي تلقائياً.');
-
     if (authUser) {
+      notify('تم حفظ الشاهد بنجاح على جهازك — المزامنة قيد الانتظار');
       void runCloudMutation(
-        (uid) => saveCloudEvidence(uid, item, mastery, snapshotProfile, snapshotChecklist),
-        'حُفظ الدليل محلياً وتعذّرت مزامنته سحابياً.'
+        (uid) =>
+          saveCloudEvidence(
+            uid,
+            stampedItem,
+            mastery,
+            snapshotProfile,
+            snapshotChecklist,
+            isActivated
+          ),
+        'تم حفظ الشاهد بنجاح على جهازك — تعذرت المزامنة، يمكنك المحاولة مجدداً',
+        'تم حفظ الشاهد بنجاح على جهازك — تمت المزامنة'
       );
+    } else {
+      notify('تم حفظ الشاهد بنجاح على جهازك');
     }
   };
 
@@ -515,6 +848,7 @@ export default function App() {
     if (!existing) return;
     const nextEvidences = existing.evidences.filter((e) => e.id !== evidenceId);
     const nextMastery = nextEvidences.length === 0 ? MasteryLevel.NONE : existing.mastery;
+    const deletedAt = Date.now();
 
     setState((prev) => {
       const cur = prev.records[indicatorCode];
@@ -527,15 +861,24 @@ export default function App() {
           [indicatorCode]: {
             mastery: filtered.length === 0 ? MasteryLevel.NONE : cur.mastery,
             evidences: filtered,
+            updatedAt: deletedAt,
+          },
+        },
+        deletedEvidences: {
+          ...(prev.deletedEvidences ?? {}),
+          [evidenceId]: {
+            id: evidenceId,
+            indicatorCode,
+            deletedAt,
           },
         },
       };
     });
-    notify('تم حذف الدليل من ملفك.');
+    notify('تم حذف الدليل من ملفك (وسُجِّل الحذف لمنع عودته عند المزامنة).');
 
     if (authUser) {
       void runCloudMutation(
-        (uid) => deleteCloudEvidence(uid, indicatorCode, evidenceId, nextMastery),
+        (uid) => deleteCloudEvidence(uid, indicatorCode, evidenceId, nextMastery, deletedAt),
         'حُذف الدليل محلياً وتعذّر حذفه من السحابة حالياً.'
       );
     }
@@ -628,26 +971,121 @@ export default function App() {
     );
   }
 
+  const supportWhatsAppUrl = buildWhatsAppPaymentUrl(
+    paymentConfig.whatsappNumber || DEFAULT_PAYMENT_CONFIG.whatsappNumber,
+    'السلام عليكم، عندي استفسار عن منصة معيار.'
+  );
+
   return (
-    <div className="flex min-h-screen flex-col bg-canvas text-ink">
+    <div className="mobile-bottom-pad flex min-h-screen flex-col bg-canvas text-ink">
       <TopBar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
-        onOpenAddEvidence={() => handleOpenAddEvidence(selectedCode)}
+        onOpenAddEvidence={() => handleOpenAddEvidence(undefined)}
+        onOpenSettings={() => openSettings('profile')}
       />
 
+      {corruptedRecovery ? (
+        <div role="alert" className="no-print border-b border-danger/30 bg-danger-soft">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs text-danger sm:px-6">
+            <span className="font-semibold">{corruptedRecovery.message}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              {corruptedRecovery.lastGoodAvailable ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const restored = restoreLastGoodSnapshot();
+                    if (restored) {
+                      setCorruptedRecovery(null);
+                      setState(restored);
+                      notify('تم استرداد آخر نسخة سليمة محفوظة على جهازك.');
+                    } else {
+                      notify('تعذّر قراءة آخر نسخة سليمة.');
+                    }
+                  }}
+                  className="rounded-lg bg-accent px-3 py-1.5 font-semibold text-white cursor-pointer"
+                >
+                  استرداد آخر نسخة سليمة
+                </button>
+              ) : null}
+              {corruptedRecovery.rawCorrupted ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    triggerFileDownload(
+                      'miyar-corrupted-raw.txt',
+                      corruptedRecovery.rawCorrupted || '',
+                      'text/plain;charset=utf-8'
+                    )
+                  }
+                  className="rounded-lg border border-danger/40 bg-surface px-3 py-1.5 font-semibold text-danger cursor-pointer"
+                >
+                  تنزيل الملف التالف للفحص
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  setCorruptedRecovery(null);
+                  setState(createInitialState());
+                }}
+                className="rounded-lg border border-border-strong bg-surface px-3 py-1.5 font-medium text-ink cursor-pointer"
+              >
+                بدء ملف جديد
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {localSaveError ? (
+        <div role="alert" className="no-print border-b border-warn/30 bg-warn-soft">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs font-medium text-warn sm:px-6">
+            <span>{localSaveError}</span>
+            <button
+              type="button"
+              onClick={() =>
+                triggerFileDownload(
+                  'miyar-emergency-backup.json',
+                  JSON.stringify(stateRef.current, null, 2),
+                  'application/json;charset=utf-8'
+                )
+              }
+              className="shrink-0 font-bold underline cursor-pointer"
+            >
+              تنزيل نسخة احتياطية الآن
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {cloudStatus === 'conflict' && pendingConflict && !conflictModalOpen ? (
+        <div role="alert" className="no-print border-b border-warn/30 bg-warn-soft">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs font-medium text-warn sm:px-6">
+            <span>يوجد اختلاف بين نسختك المحلية والسحابية — لم يُستبدل أي ملف تلقائياً.</span>
+            <button
+              type="button"
+              onClick={() => setConflictModalOpen(true)}
+              className="shrink-0 font-bold underline cursor-pointer"
+            >
+              حسم التعارض الآن
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {!isActivated ? (
-        <div className="no-print border-b border-border-hairline bg-accent-soft/80">
+        <div className="no-print hidden border-b border-border-hairline bg-accent-soft/80 md:block">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs sm:px-6">
             <span className="font-medium text-ink">
               {totalEvidences >= FREE_EVIDENCE_LIMIT ? (
                 <>
-                  التجربة المجانية (حتى <strong className="tabular-nums">{FREE_EVIDENCE_LIMIT}</strong> أدلة) · فعّل النسخة الكاملة لإضافة المزيد والتصدير
+                  التجربة المجانية (حتى <strong className="tabular-nums">{FREE_EVIDENCE_LIMIT}</strong> شواهد) · فعّل النسخة الكاملة لإضافة المزيد والتصدير
                 </>
               ) : (
                 <>
                   التجربة المجانية: <strong className="tabular-nums text-accent">{totalEvidences}</strong> من{' '}
-                  <strong className="tabular-nums">{FREE_EVIDENCE_LIMIT}</strong> أدلة · التصفح وفحص الروابط مجاني بالكامل
+                  <strong className="tabular-nums">{FREE_EVIDENCE_LIMIT}</strong> شواهد · التصفح وبنك الأفكار وفحص صيغة الروابط مجاني
                 </>
               )}
             </span>
@@ -663,6 +1101,23 @@ export default function App() {
       ) : null}
 
       <main className="flex-1">
+        {activeTab === ActiveTab.HOME ? (
+          <DashboardView
+            profile={state.profile}
+            records={state.records}
+            stats={stats}
+            syncInfo={friendlySyncInfo}
+            isActivated={isActivated}
+            totalEvidences={totalEvidences}
+            lastActiveCode={lastActiveCode}
+            onAddEvidence={(code) => handleOpenAddEvidence(code)}
+            onNavigateTab={handleSelectTab}
+            onJumpToIndicator={handleJumpToIndicator}
+            onOpenSettings={() => openSettings('profile')}
+            onOpenActivation={() => openActivationModal()}
+          />
+        ) : null}
+
         {activeTab === ActiveTab.STANDARDS ? (
           <StandardsView
             profile={state.profile}
@@ -675,14 +1130,43 @@ export default function App() {
             onAddEvidenceForCode={handleOpenAddEvidence}
             onEditEvidence={handleEditEvidence}
             onDeleteEvidence={handleDeleteEvidence}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={() => openSettings('profile')}
           />
         ) : null}
 
-        {activeTab === ActiveTab.BANK ? (
-          <EvidenceBankView
+        {activeTab === ActiveTab.EVIDENCES || activeTab === ActiveTab.BANK ? (
+          <MyEvidencesView
             profile={state.profile}
+            records={state.records}
+            activeSection={activeTab === ActiveTab.BANK ? 'bank' : evidencesSection}
+            onChangeSection={(sec) => {
+              setEvidencesSection(sec);
+              if (activeTab === ActiveTab.BANK && sec === 'list') {
+                setActiveTab(ActiveTab.EVIDENCES);
+              }
+            }}
+            onAddEvidence={() => handleOpenAddEvidence(undefined)}
+            onEditEvidence={handleEditEvidence}
+            onDeleteEvidence={handleDeleteEvidence}
+            onJumpToIndicator={handleJumpToIndicator}
             onUseIdea={handleUseBankIdea}
+          />
+        ) : null}
+
+        {activeTab === ActiveTab.PROFILE ? (
+          <ProfileHubView
+            profile={state.profile}
+            stats={stats}
+            syncInfo={friendlySyncInfo}
+            isActivated={isActivated}
+            isAdminUser={isAdminUser}
+            totalEvidences={totalEvidences}
+            whatsappUrl={supportWhatsAppUrl}
+            onNavigateTab={handleSelectTab}
+            onOpenSettings={(sec) => openSettings(sec || 'profile')}
+            onOpenActivation={() => openActivationModal()}
+            onOpenAdmin={() => navigateToPath('/admin')}
+            onQuickBackupDownload={handleQuickBackupDownload}
           />
         ) : null}
 
@@ -695,6 +1179,7 @@ export default function App() {
             onRequireActivation={(reason) => openActivationModal(reason)}
             onJumpToIndicator={handleJumpToIndicator}
             onNotify={notify}
+            onBackToProfile={() => handleSelectTab(ActiveTab.PROFILE)}
           />
         ) : null}
 
@@ -705,6 +1190,7 @@ export default function App() {
             checklist={state.checklist}
             onToggleChecklist={handleToggleChecklist}
             onNotify={notify}
+            onBackToProfile={() => handleSelectTab(ActiveTab.PROFILE)}
           />
         ) : null}
       </main>
@@ -755,6 +1241,7 @@ export default function App() {
       <EvidenceFormModal
         isOpen={evidenceModalOpen}
         track={state.profile.track}
+        institutionConfig={state.profile.institutionConfig}
         initial={evidenceDraft}
         currentMasteryByIndicator={currentMasteryByIndicator}
         onClose={() => {
@@ -766,6 +1253,7 @@ export default function App() {
 
       <SettingsModal
         isOpen={settingsOpen}
+        initialSection={settingsInitialSection}
         state={state}
         fontSize={fontSize}
         onChangeFontSize={setFontSize}
@@ -778,37 +1266,66 @@ export default function App() {
         authReady={authReady}
         cloudStatus={cloudStatus}
         cloudError={cloudError}
+        lastSyncedAt={lastSyncedAt}
         onSignInGoogle={handleSignInGoogle}
         onSignOutGoogle={handleSignOutGoogle}
         onUploadLocalToCloud={handleUploadLocalToCloud}
+        onOpenConflictModal={() => setConflictModalOpen(true)}
         onClose={() => setSettingsOpen(false)}
         onUpdateProfile={handleUpdateProfile}
         onLoadDemo={() => {
           const demo = createDemoState(state.profile);
+          createRecoverySnapshot(stateRef.current, 'قبل تعبئة النموذج التجريبي');
           setState(demo);
-          notify('تم تحميل النموذج التجريبي (6 أدلة).');
-          if (authUser) {
+          notify('تم تحميل النموذج التجريبي (6 أدلة) محلياً.');
+          if (authUser && isActivated) {
             void runCloudMutation(
-              (uid) => uploadFullPortfolioToCloud(uid, demo),
+              async (uid) => {
+                await uploadFullPortfolioToCloud(uid, demo, { isActivated: true });
+              },
               'حُفظ النموذج محلياً وتعذّرت مزامنته سحابياً.'
             );
           }
         }}
-        onImportState={(nextState) => {
+        onImportState={(nextState, options) => {
           setState(nextState);
-          if (authUser) {
+          if (authUser && options.uploadToCloud) {
+            const check = validatePortfolioLicenseCount(
+              countTotalEvidences(nextState.records),
+              isActivated
+            );
+            if (!check.ok) {
+              setActivationReason(check.message);
+              setActivationOpen(true);
+              return;
+            }
             void runCloudMutation(
-              (uid) => uploadFullPortfolioToCloud(uid, nextState),
+              async (uid) => {
+                await uploadFullPortfolioToCloud(uid, nextState, { isActivated });
+              },
               'تم الاسترجاع محلياً وتعذّرت المزامنة السحابية حالياً.'
             );
           }
         }}
         onResetAll={() => {
+          createRecoverySnapshot(stateRef.current, 'قبل مسح البيانات المحلية');
           setState(createInitialState());
-          notify('تم مسح جميع البيانات المحلية على هذا الجهاز.');
+          notify('تم مسح جميع البيانات المحلية على هذا الجهاز (مع حفظ نسخة استرجاع تلقائية).');
         }}
         onNotify={notify}
       />
+
+      {pendingConflict ? (
+        <SyncConflictModal
+          isOpen={conflictModalOpen}
+          comparison={pendingConflict.comparison}
+          busy={conflictBusy}
+          onChooseLocal={() => void handleResolveConflictLocal()}
+          onChooseCloud={handleResolveConflictCloud}
+          onChooseMerge={(choices) => void handleResolveConflictMerge(choices)}
+          onClose={() => setConflictModalOpen(false)}
+        />
+      ) : null}
 
       <ActivationModal
         isOpen={activationOpen}
@@ -828,13 +1345,18 @@ export default function App() {
         onNotify={notify}
       />
 
+      <MobileBottomNav
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+      />
+
       <OfflineIndicator />
 
       {toastMsg ? (
         <div
           role="status"
           aria-live="polite"
-          className="no-print fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-ink px-4 py-2.5 text-xs font-medium text-white shadow-lg"
+          className="no-print fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] left-4 z-50 mx-auto max-w-md rounded-xl bg-ink px-4 py-3 text-center text-xs font-semibold text-white shadow-lg md:right-auto md:bottom-5 md:left-1/2 md:-translate-x-1/2"
         >
           {toastMsg}
         </div>

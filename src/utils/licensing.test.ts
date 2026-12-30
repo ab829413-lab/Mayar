@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   FREE_EVIDENCE_LIMIT,
+  FREE_SLOT_IDS,
+  assertCanAddEvidence,
   buildWhatsAppPaymentUrl,
   canAddMoreEvidences,
   countTotalEvidences,
@@ -11,6 +13,7 @@ import {
   isValidActivationCodeFormat,
   normalizeActivationCode,
   sanitizePaymentConfig,
+  validatePortfolioLicenseCount,
 } from './licensing';
 import { EvidenceType, MasteryLevel } from '../types';
 
@@ -116,3 +119,26 @@ test('isAdminEmail matches configured owner case-insensitively', () => {
   assert.equal(isAdminEmail('someone@example.com'), false);
   assert.equal(isAdminEmail(null), false);
 });
+
+test('assertCanAddEvidence and validatePortfolioLicenseCount enforce non-UI free quota', () => {
+  assert.deepEqual(FREE_SLOT_IDS, ['slot_1', 'slot_2', 'slot_3']);
+  assert.equal(assertCanAddEvidence(0, false).ok, true);
+  assert.equal(assertCanAddEvidence(2, false).ok, true);
+  const blocked3 = assertCanAddEvidence(3, false);
+  assert.equal(blocked3.ok, false);
+  if (!blocked3.ok) {
+    assert.equal(blocked3.reason, 'free_limit_reached');
+  }
+  assert.equal(assertCanAddEvidence(4, false).ok, false);
+  assert.equal(assertCanAddEvidence(3, true).ok, true);
+  assert.equal(assertCanAddEvidence(50, true).ok, true);
+
+  assert.equal(validatePortfolioLicenseCount(3, false).ok, true);
+  const importBlocked = validatePortfolioLicenseCount(4, false);
+  assert.equal(importBlocked.ok, false);
+  if (!importBlocked.ok) {
+    assert.equal(importBlocked.reason, 'free_limit_exceeded');
+  }
+  assert.equal(validatePortfolioLicenseCount(25, true).ok, true);
+});
+

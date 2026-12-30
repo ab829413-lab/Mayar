@@ -23,6 +23,7 @@ import {
   buildArtifactCode,
   generateOneDriveTreeText,
   getAllowedExperiences,
+  getExperienceOptionLabel,
   validateEvidenceLink,
 } from '../utils/portfolio';
 
@@ -32,6 +33,7 @@ interface OneDrivePlannerViewProps {
   checklist: Record<string, boolean>;
   onToggleChecklist: (id: string) => void;
   onNotify: (msg: string) => void;
+  onBackToProfile?: () => void;
 }
 
 export const OneDrivePlannerView: React.FC<OneDrivePlannerViewProps> = ({
@@ -40,17 +42,19 @@ export const OneDrivePlannerView: React.FC<OneDrivePlannerViewProps> = ({
   checklist,
   onToggleChecklist,
   onNotify,
+  onBackToProfile,
 }) => {
   const [testUrl, setTestUrl] = useState('');
-  const [namingCode, setNamingCode] = useState('2.4.2');
-  const [namingExp, setNamingExp] = useState<ExperienceNumber>(2);
+  const [namingCode, setNamingCode] = useState(ALL_INDICATORS[0].code);
+  const [namingExp, setNamingExp] = useState<ExperienceNumber>(1);
   const [namingTitle, setNamingTitle] = useState('أوراق عمل تمايز');
+  const [namingExt, setNamingExt] = useState<string>('');
 
-  const allowedExperiences = getAllowedExperiences(profile.track);
+  const allowedExperiences = getAllowedExperiences(profile.track, profile.institutionConfig);
 
   const treeText = useMemo(
-    () => generateOneDriveTreeText(STANDARDS, records, profile),
-    [records, profile]
+    () => generateOneDriveTreeText(STANDARDS, records, profile, namingExt),
+    [records, profile, namingExt]
   );
 
   const linkCheck = useMemo(() => validateEvidenceLink(testUrl), [testUrl]);
@@ -60,7 +64,7 @@ export const OneDrivePlannerView: React.FC<OneDrivePlannerViewProps> = ({
     [namingCode, namingExp, namingTitle, allowedExperiences]
   );
 
-  const generatedName = `${generatedBaseCode}.pdf`;
+  const generatedName = namingExt ? `${generatedBaseCode}.${namingExt}` : generatedBaseCode;
 
   const completedCount = ONEDRIVE_CHECKLIST.filter((c) => checklist[c.id]).length;
 
@@ -74,14 +78,58 @@ export const OneDrivePlannerView: React.FC<OneDrivePlannerViewProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
+    <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:py-8">
+      {onBackToProfile ? (
+        <button
+          type="button"
+          onClick={onBackToProfile}
+          className="mb-3 inline-flex min-h-[40px] items-center gap-1.5 text-sm font-bold text-accent md:hidden cursor-pointer"
+        >
+          <span>← العودة إلى ملفي</span>
+        </button>
+      ) : null}
+
       <div className="border-b border-border-hairline pb-5">
-        <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-[28px]">
-          منظم الملفات (Google Drive · OneDrive · Microsoft Sway)
-        </h1>
-        <p className="mt-1.5 max-w-2xl text-sm text-ink-secondary">
-          يعالج أكثر مشكلة متكررة في مجموعات الدبلوم: «الرابط لا يفتح للمشرف»، وترتيب ملفات الخبرات المدرسية، وبناء ملف إنجاز تفاعلي واضح على Sway أو مجلدات منظمة على Drive وOneDrive.
-        </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-[28px]">
+              منظم الملفات
+            </h1>
+            <p className="mt-1.5 max-w-2xl text-sm text-ink-secondary">
+              يساعدك على ترتيب مجلدات Google Drive أو OneDrive وفحص صيغة الروابط قبل التسليم (لا يتحقق تلقائياً من صلاحيات الفتح).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => copyText(treeText, 'تم نسخ مخطط المجلدات بنجاح.')}
+            className="inline-flex min-h-[48px] w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-accent-hover sm:w-auto cursor-pointer"
+          >
+            <Copy className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>نسخ المخطط</span>
+          </button>
+        </div>
+
+        {/* Concise 3-item framing */}
+        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3 text-xs leading-relaxed">
+          <div className="rounded-xl border border-border-hairline bg-surface p-3.5">
+            <strong className="block text-accent">1. ما الذي سينظمه؟</strong>
+            <span className="mt-0.5 block text-ink-secondary">
+              مجلدات ملف الإنجاز حسب المعايير الثلاثة والغلاف والبيان الختامي.
+            </span>
+          </div>
+          <div className="rounded-xl border border-border-hairline bg-surface p-3.5">
+            <strong className="block text-accent">2. كيف ينظم الأدلة؟</strong>
+            <span className="mt-0.5 block text-ink-secondary">
+              يعطي كل شاهد رمز ملف موحّداً ليسهل على المشرف فتحه بسرعة.
+            </span>
+          </div>
+          <div className="rounded-xl border border-border-hairline bg-surface p-3.5">
+            <strong className="block text-accent">3. ماذا تفعل الآن؟</strong>
+            <span className="mt-0.5 block text-ink-secondary">
+              اضغط «نسخ المخطط» ثم أنشئ المجلدات يدوياً على حسابك في السحابة.
+            </span>
+          </div>
+        </div>
       </div>
 
       <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
@@ -94,7 +142,7 @@ export const OneDrivePlannerView: React.FC<OneDrivePlannerViewProps> = ({
               <h2 className="text-base font-bold text-ink">فاحص رابط المشاركة قبل التسليم</h2>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-              الصق رابط ملفك من OneDrive أو SharePoint أو Google Drive أو Microsoft Sway أو YouTube لنتحقق من صيغته وننبهك لإعدادات الصلاحية.
+              الصق رابط ملفك من OneDrive أو SharePoint أو Google Drive أو Microsoft Sway أو YouTube لنتحقق من صيغته فقط ونذكّرك بمراجعة صلاحية الفتح يدوياً.
             </p>
             <div className="mt-3">
               <label htmlFor="quick-link-test" className="sr-only">رابط الملف للفحص</label>
@@ -104,7 +152,7 @@ export const OneDrivePlannerView: React.FC<OneDrivePlannerViewProps> = ({
                 dir="ltr"
                 value={testUrl}
                 onChange={(e) => setTestUrl(e.target.value)}
-                placeholder="https://onedrive.live.com/... أو https://ju.sharepoint.com/..."
+                placeholder="https://onedrive.live.com/..."
                 className="w-full rounded-lg border border-border-strong bg-canvas px-3.5 py-2.5 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-accent focus:bg-surface sm:text-sm"
               />
             </div>
@@ -181,7 +229,7 @@ export const OneDrivePlannerView: React.FC<OneDrivePlannerViewProps> = ({
               تسمية الملفات بهذا التنسيق تساعد المشرف على إيجاد أي شاهد في ثوانٍ.
             </p>
 
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label htmlFor="name-ind" className="block text-xs font-semibold text-ink">
                   المؤشر
@@ -206,13 +254,13 @@ export const OneDrivePlannerView: React.FC<OneDrivePlannerViewProps> = ({
                 </label>
                 <select
                   id="name-exp"
-                  value={namingExp}
+                  value={allowedExperiences.includes(namingExp) ? namingExp : allowedExperiences[0]}
                   onChange={(e) => setNamingExp(Number(e.target.value) as ExperienceNumber)}
                   className="mt-1 w-full rounded-lg border border-border-strong bg-surface px-2.5 py-2 text-xs text-ink"
                 >
                   {allowedExperiences.map((n) => (
                     <option key={n} value={n}>
-                      الخبرة {n}
+                      {getExperienceOptionLabel(n, profile.track, profile.institutionConfig)}
                     </option>
                   ))}
                 </select>
@@ -230,11 +278,35 @@ export const OneDrivePlannerView: React.FC<OneDrivePlannerViewProps> = ({
                   className="mt-1 w-full rounded-lg border border-border-strong bg-surface px-2.5 py-2 text-xs text-ink"
                 />
               </div>
+
+              <div>
+                <label htmlFor="name-ext" className="block text-xs font-semibold text-ink">
+                  الامتداد (اختياري)
+                </label>
+                <select
+                  id="name-ext"
+                  value={namingExt}
+                  onChange={(e) => setNamingExt(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-border-strong bg-surface px-2.5 py-2 font-mono text-xs text-ink"
+                >
+                  <option value="">بدون امتداد</option>
+                  <option value="pdf">.pdf</option>
+                  <option value="docx">.docx</option>
+                  <option value="pptx">.pptx</option>
+                  <option value="xlsx">.xlsx</option>
+                  <option value="jpg">.jpg</option>
+                  <option value="mp4">.mp4</option>
+                </select>
+              </div>
             </div>
 
             <div className="mt-4 flex items-center justify-between gap-3 rounded-lg bg-canvas px-3.5 py-2.5">
               <div className="min-w-0 truncate">
-                <ArtifactCode code={generatedBaseCode} extension="pdf" className="font-semibold text-accent" />
+                <ArtifactCode
+                  code={generatedBaseCode}
+                  extension={namingExt || undefined}
+                  className="font-semibold text-accent"
+                />
               </div>
               <button
                 type="button"
@@ -336,13 +408,13 @@ export const OneDrivePlannerView: React.FC<OneDrivePlannerViewProps> = ({
           <section className="rounded-xl border border-border-hairline bg-surface p-5 sm:p-6">
             <h2 className="text-base font-bold text-ink">مكونات ملف الإنجاز الأساسية والنماذج المتكررة</h2>
             <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-              مرجع عملي يساعدك على التأكد من عدم نسيان أي عنصر أو نموذج إرشادي قبل التسليم النهائي.
+              أمثلة شائعة مبنية على نماذج متداولة في الجامعة الأردنية وأكاديمية الملكة رانيا؛ راجع متطلبات جامعتك أو أكاديميتك للتأكد مما ينطبق على دفعتك.
             </p>
             <div className="mt-4 space-y-4">
               {profile.track === Track.PRE_SERVICE ? (
                 <div className="rounded-lg bg-canvas p-3.5">
                   <h3 className="text-xs font-bold text-accent">
-                    المكونات الستة الأساسية (الدبلوم العالي — قبل الخدمة)
+                    مثال متداول: المكونات الأساسية في الدبلوم العالي (الجامعة الأردنية)
                   </h3>
                   <ul className="mt-1.5 grid grid-cols-1 gap-1 sm:grid-cols-2 list-disc ps-5 text-xs leading-relaxed text-ink-secondary">
                     {HIGHER_DIPLOMA_PORTFOLIO_COMPONENTS.map((item) => (
@@ -354,7 +426,9 @@ export const OneDrivePlannerView: React.FC<OneDrivePlannerViewProps> = ({
 
               {QRTA_CORE_DOCUMENTS.map((group) => (
                 <div key={group.group}>
-                  <h3 className="text-xs font-bold text-accent">{group.group}</h3>
+                  <h3 className="text-xs font-bold text-accent">
+                    {group.group} (مثال شائع — يُراجع مع المشرف)
+                  </h3>
                   <ul className="mt-1.5 list-disc space-y-1 ps-5 text-xs leading-relaxed text-ink-secondary">
                     {group.items.map((item) => (
                       <li key={item}>{item}</li>
@@ -366,7 +440,7 @@ export const OneDrivePlannerView: React.FC<OneDrivePlannerViewProps> = ({
               {profile.track === Track.IN_SERVICE ? (
                 <div className="rounded-lg bg-canvas p-3.5">
                   <h3 className="text-xs font-bold text-ink">
-                    مكونات متداولة أيضاً في الدبلوم العالي (قبل الخدمة)
+                    مثال متداول من الدبلوم العالي — للمقارنة فقط
                   </h3>
                   <ul className="mt-1.5 grid grid-cols-1 gap-1 sm:grid-cols-2 list-disc ps-5 text-xs leading-relaxed text-ink-secondary">
                     {HIGHER_DIPLOMA_PORTFOLIO_COMPONENTS.map((item) => (
@@ -419,7 +493,7 @@ export const OneDrivePlannerView: React.FC<OneDrivePlannerViewProps> = ({
             </button>
           </div>
           <p className="mt-3 text-xs leading-relaxed text-ink-secondary">
-            مبني تلقائياً وفق المعايير الرسمية ويضم أسماء ملفات الأدلة التي سجلتها داخل «خريطة المعايير». أنشئ نفس المجلدات على OneDrive ثم شارك المجلد الرئيسي كاملاً بصلاحية العرض.
+            هذا <strong className="text-ink">مخطط نصي للنسخ فقط</strong> ولا ينشئ مجلدات تلقائياً داخل حسابك في OneDrive أو Google Drive. أنشئ المجلدات نفسها يدوياً على السحابة ثم شارك المجلد الرئيسي بصلاحية العرض.
             {' '}(وإذا فضّل مشرفك ترتيباً حسب نوع الملف، يمكنك تقسيم مجلد العام الدراسي إلى: <span className="font-medium text-ink">الخطط · الصور · الفيديوهات · الشهادات والأنشطة</span>.)
           </p>
 
@@ -438,7 +512,7 @@ export const OneDrivePlannerView: React.FC<OneDrivePlannerViewProps> = ({
                   <span>00_الغلاف_والبيان_الختامي</span>
                 </div>
                 <ul className="mt-1.5 space-y-1 pr-5 text-ink-secondary">
-                  {['الغلاف_والفهرس.docx', 'أداة_التقييم_الذاتي.xlsx', 'البيان_الختامي_للمعايير.doc', 'فلسفة_التعليم_والسيرة_المهنية.docx'].map((f) => (
+                  {['الغلاف_والفهرس.docx', 'أداة_التقييم_الذاتي.xlsx', 'البيان_الختامي_المقترح.doc', 'فلسفة_التعليم_والسيرة_المهنية.docx'].map((f) => (
                     <li key={f} className="flex items-center gap-1.5">
                       <FileText className="h-3 w-3 shrink-0 text-ink-muted" aria-hidden="true" />
                       <span>{f}</span>
@@ -477,7 +551,7 @@ export const OneDrivePlannerView: React.FC<OneDrivePlannerViewProps> = ({
                                   <FileText className="h-3 w-3 shrink-0 text-accent" aria-hidden="true" />
                                   <ArtifactCode
                                     code={ev.artifactCode}
-                                    extension={ev.type === 'video_link' ? 'docx' : 'pdf'}
+                                    extension={ev.type === 'video_link' ? undefined : namingExt || undefined}
                                     className="text-[11px]"
                                   />
                                 </li>

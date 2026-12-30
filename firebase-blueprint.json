@@ -2,7 +2,7 @@
   "entities": {
     "PortfolioProfile": {
       "title": "PortfolioProfile",
-      "description": "User-owned diploma profile, track selection, and OneDrive checklist state (no PII such as email or phone).",
+      "description": "User-owned diploma profile, track selection, and OneDrive checklist state (optional display name may be stored; email and phone are not stored here).",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -93,6 +93,10 @@
           "enum": ["none", "working_towards", "working_at", "exceeding"],
           "description": "Self-assessment mastery level."
         },
+        "clientUpdatedAt": {
+          "type": "integer",
+          "description": "Optional client millisecond timestamp for conflict resolution."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -182,6 +186,10 @@
           "type": "string",
           "maxLength": 1000,
           "description": "Optional mentor/supervisor feedback note."
+        },
+        "clientUpdatedAt": {
+          "type": "integer",
+          "description": "Optional client millisecond timestamp for conflict resolution."
         },
         "createdAt": {
           "type": "string",
@@ -356,6 +364,59 @@
         "note",
         "updatedAt"
       ]
+    },
+    "EvidenceTombstone": {
+      "title": "EvidenceTombstone",
+      "description": "Deletion tombstone ensuring deleted evidences propagate across devices and do not resurrect on merge or restore.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "evidenceId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "indicatorCode": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 12,
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "deletedAtMs": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "evidenceId", "indicatorCode", "deletedAtMs", "updatedAt"]
+    },
+    "FreeEvidenceSlot": {
+      "title": "FreeEvidenceSlot",
+      "description": "One of three bounded slots (slot_1..slot_3) enforcing the free-tier 3-evidence quota inside Firestore security rules.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "evidenceId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "evidenceId", "updatedAt"]
     }
   },
   "firestore": {
@@ -370,6 +431,14 @@
     "/users/{userId}/evidences/{evidenceId}": {
       "schema": { "$ref": "EvidenceDoc" },
       "description": "Owner-only classroom evidence artifacts mapped to standards indicators."
+    },
+    "/users/{userId}/deletedEvidences/{evidenceId}": {
+      "schema": { "$ref": "EvidenceTombstone" },
+      "description": "Owner-only deletion tombstones for safe cross-device deletion."
+    },
+    "/users/{userId}/freeSlots/{slotId}": {
+      "schema": { "$ref": "FreeEvidenceSlot" },
+      "description": "Owner-only bounded free-tier evidence quota slots (slot_1..slot_3)."
     },
     "/activationCodes/{codeId}": {
       "schema": { "$ref": "ActivationCode" },

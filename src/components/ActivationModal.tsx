@@ -190,11 +190,11 @@ export const ActivationModal: React.FC<ActivationModalProps> = ({
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-                <span>تصدير كامل إلى Word بروابط قابلة للنقر وExcel وPDF</span>
+                <span>تصدير كامل إلى Word (.doc) بروابط قابلة للنقر وCSV (Excel) وPDF</span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-                <span>حفظ ومزامنة بين هاتفك وحاسوبك بدون اشتراك متجدد</span>
+                <span>حفظ ومزامنة بين هاتفك وحاسوبك (عند تسجيل الدخول بـ Google وتوفر الإنترنت) بدون اشتراك متجدد</span>
               </li>
             </ul>
 
@@ -258,7 +258,7 @@ export const ActivationModal: React.FC<ActivationModalProps> = ({
               {!authUser ? (
                 <div className="rounded-lg bg-canvas p-3.5 text-xs leading-relaxed text-ink-secondary">
                   <p>
-                    لا نطلب كلمة مرورك ولا نخزّن بريدك الإلكتروني ولا نرسل لك أي إعلانات — تسجيل الدخول بـ Google يُستخدم فقط <strong>لحفظ تفعيلك للأبد</strong> على هاتفك وحاسوبك ومنع ضياع الكود.
+                    لا نطلب كلمة مرورك ولا نخزّن بريدك الإلكتروني أو رقم هاتفك داخل مستندات ملفك (الاسم الاختياري فقط يُحفظ إن أدخلته) — تسجيل الدخول بـ Google يُستخدم <strong>لحفظ تفعيلك ومزامنة ملفك</strong> بين هاتفك وحاسوبك.
                   </p>
                   <button
                     type="button"

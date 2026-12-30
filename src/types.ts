@@ -22,13 +22,29 @@ export enum EvidenceType {
 }
 
 export enum ActiveTab {
+  HOME = 'home',
   STANDARDS = 'standards',
+  EVIDENCES = 'evidences',
   BANK = 'bank',
+  PROFILE = 'profile',
   STATEMENT = 'statement',
   ONEDRIVE = 'onedrive',
 }
 
 export type ExperienceNumber = 1 | 2 | 3;
+
+export interface CustomExperienceConfig {
+  number: ExperienceNumber;
+  label: string;
+  duration: string;
+}
+
+export interface InstitutionConfig {
+  program: string;
+  confirmed: boolean;
+  experienceCount: 1 | 2 | 3;
+  experiences: CustomExperienceConfig[];
+}
 
 export interface UserProfile {
   name: string;
@@ -37,6 +53,14 @@ export interface UserProfile {
   institution: string;
   cohort: string;
   onboarded: boolean;
+  /** Optional local/backup institutional configuration (excluded from strict cloud profile doc to preserve deployed Firestore rules). */
+  institutionConfig?: InstitutionConfig;
+}
+
+export interface EvidenceTombstone {
+  id: string;
+  indicatorCode: string;
+  deletedAt: number;
 }
 
 export interface EvidenceItem {
@@ -50,11 +74,14 @@ export interface EvidenceItem {
   artifactCode: string;
   reflection: string;
   mentorFeedback?: string;
+  createdAtMs?: number;
+  updatedAt?: number;
 }
 
 export interface IndicatorRecord {
   mastery: MasteryLevel;
   evidences: EvidenceItem[];
+  updatedAt?: number;
 }
 
 export interface Indicator {
@@ -111,9 +138,12 @@ export interface PrivacyWarning {
 }
 
 export interface PortfolioState {
+  schemaVersion?: number;
+  lastSyncedAt?: number;
   profile: UserProfile;
   records: Record<string, IndicatorRecord>;
   checklist: Record<string, boolean>;
+  deletedEvidences?: Record<string, EvidenceTombstone>;
 }
 
 export const TRACK_META: Record<Track, { label: string; shortLabel: string; maxExperiences: number; institutionHint: string; subtitle: string }> = {
@@ -121,22 +151,22 @@ export const TRACK_META: Record<Track, { label: string; shortLabel: string; maxE
     label: 'قبل الخدمة (الدبلوم العالي)',
     shortLabel: 'قبل الخدمة',
     maxExperiences: 3,
-    institutionHint: 'الجامعات الرسمية (27 ساعة · 3 خبرات مدرسية)',
-    subtitle: 'تدريب ميداني متدرج في المدارس الشريكة (4 + 6 + 10 أسابيع)',
+    institutionHint: 'تختلف عدد الخبرات ومددها حسب الجامعة (قابل للتعديل)',
+    subtitle: 'تدريب ميداني متدرج — اضبط عدد الخبرات وأسماءها ومددها وفق برنامج جامعتك',
   },
   [Track.IN_SERVICE]: {
     label: 'أثناء الخدمة (الدبلوم المهني)',
     shortLabel: 'أثناء الخدمة',
     maxExperiences: 2,
-    institutionHint: 'أكاديمية الملكة رانيا (24 ساعة · خبرتان مدرسيتان)',
-    subtitle: 'تطبيق مباشر داخل صفوفك الحالية بدعم الصديق الناقد والمدرب',
+    institutionHint: 'تُضبط تفاصيل الخبرات وفق الجهة أو البرنامج (قابل للتعديل)',
+    subtitle: 'تطبيق مباشر داخل صفوفك الحالية — تأكد من متطلبات جهتك أو برنامجك',
   },
 };
 
 export const MASTERY_META: Record<MasteryLevel, { label: string; shortLabel: string; rank: number; textClass: string; bgClass: string }> = {
   [MasteryLevel.NONE]: {
     label: 'لم يُقيَّم بعد',
-    shortLabel: 'بانتظار الدليل',
+    shortLabel: 'لم يُقيَّم بعد',
     rank: 0,
     textClass: 'text-ink-muted',
     bgClass: 'bg-subtle',
@@ -222,3 +252,77 @@ export const INSTITUTIONS = [
   'جامعة مؤتة',
   'أكاديمية الملكة رانيا لتدريب المعلمين',
 ];
+
+export interface InstitutionPresetInfo {
+  name: string;
+  verified: boolean;
+  defaultProgram: string;
+  suggestedExperienceCount: 1 | 2 | 3;
+  sourceNote: string;
+  durationNote: string;
+}
+
+export const INSTITUTION_PRESETS: Record<string, InstitutionPresetInfo> = {
+  'الجامعة الأردنية': {
+    name: 'الجامعة الأردنية',
+    verified: true,
+    defaultProgram: 'الدبلوم العالي لإعداد المعلمين (قبل الخدمة)',
+    suggestedExperienceCount: 3,
+    sourceNote: 'تتوفر في المنصة أمثلة صور ووثائق خاصة بدليل الجامعة الأردنية فقط.',
+    durationNote: 'المدد الزمنية لكل خبرة غير موثّقة آلياً هنا — يُرجى تأكيدها مع البرنامج.',
+  },
+  'أكاديمية الملكة رانيا لتدريب المعلمين': {
+    name: 'أكاديمية الملكة رانيا لتدريب المعلمين',
+    verified: true,
+    defaultProgram: 'الدبلوم المهني لإعداد وتأهيل المعلمين (أثناء الخدمة)',
+    suggestedExperienceCount: 2,
+    sourceNote: 'يتوفر في المنصة سلّم التقييم الملخّص من أداة QRTA (V1.0).',
+    durationNote: 'المدد الزمنية لكل خبرة غير موثّقة آلياً هنا — يُرجى تأكيدها مع الأكاديمية.',
+  },
+  'الجامعة الأردنية — العقبة': {
+    name: 'الجامعة الأردنية — العقبة',
+    verified: false,
+    defaultProgram: 'الدبلوم العالي لإعداد المعلمين',
+    suggestedExperienceCount: 3,
+    sourceNote: 'لا تتوفر بيانات موثقة منفصلة لهذا الفرع داخل المنصة — لا تُنسب له متطلبات جامعة أخرى تلقائياً.',
+    durationNote: 'إعداد يحتاج إلى تأكيد: أدخل عدد الخبرات وأسماءها ومددها حسب دليل برنامجك.',
+  },
+  'جامعة اليرموك': {
+    name: 'جامعة اليرموك',
+    verified: false,
+    defaultProgram: 'الدبلوم العالي لإعداد المعلمين',
+    suggestedExperienceCount: 3,
+    sourceNote: 'لا تتوفر بيانات موثقة خاصة بجامعة اليرموك داخل المنصة — لا تُنسب لها متطلبات الجامعة الأردنية أو QRTA.',
+    durationNote: 'إعداد يحتاج إلى تأكيد: أدخل عدد الخبرات وأسماءها ومددها حسب دليل برنامجك.',
+  },
+  'الجامعة الهاشمية': {
+    name: 'الجامعة الهاشمية',
+    verified: false,
+    defaultProgram: 'الدبلوم العالي لإعداد المعلمين',
+    suggestedExperienceCount: 3,
+    sourceNote: 'لا تتوفر بيانات موثقة خاصة بالجامعة الهاشمية داخل المنصة — لا تُنسب لها متطلبات الجامعة الأردنية أو QRTA.',
+    durationNote: 'إعداد يحتاج إلى تأكيد: أدخل عدد الخبرات وأسماءها ومددها حسب دليل برنامجك.',
+  },
+  'جامعة مؤتة': {
+    name: 'جامعة مؤتة',
+    verified: false,
+    defaultProgram: 'الدبلوم العالي لإعداد المعلمين',
+    suggestedExperienceCount: 3,
+    sourceNote: 'لا تتوفر بيانات موثقة خاصة بجامعة مؤتة داخل المنصة — لا تُنسب لها متطلبات الجامعة الأردنية أو QRTA.',
+    durationNote: 'إعداد يحتاج إلى تأكيد: أدخل عدد الخبرات وأسماءها ومددها حسب دليل برنامجك.',
+  },
+};
+
+export function getInstitutionPreset(institutionName: string): InstitutionPresetInfo {
+  const key = (institutionName || '').trim();
+  return (
+    INSTITUTION_PRESETS[key] ?? {
+      name: key || 'جهة تعليمية أخرى',
+      verified: false,
+      defaultProgram: '',
+      suggestedExperienceCount: 3,
+      sourceNote: 'لا تتوفر بيانات موثقة لهذه الجامعة/الجهة داخل المنصة — تأكد من متطلبات برنامجك مباشرة.',
+      durationNote: 'إعداد يحتاج إلى تأكيد: أدخل عدد الخبرات وأسماءها ومددها حسب برنامجك.',
+    }
+  );
+}
