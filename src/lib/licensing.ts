@@ -17,10 +17,10 @@ export interface PaymentConfig {
 }
 
 export const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
-  priceText: 'دفعة واحدة (بدون اشتراك شهري)',
+  priceText: '3.5 دينار (5 دولارات)',
   cliqAlias: '',
   whatsappNumber: '962780821419',
-  note: 'بعد التحويل عبر CliQ أو زين كاش، يصلك كود تفعيل خاص بحسابك يُستخدم مرة واحدة ويفتح النسخة الكاملة للأبد.',
+  note: 'تدفع مرة واحدة فقط، ويصلك كود يفتح النسخة الكاملة على حسابك دائمًا.',
 };
 
 export interface LicenseStatus {

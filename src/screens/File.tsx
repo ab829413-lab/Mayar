@@ -81,7 +81,7 @@ export function FileScreen() {
           </section>
           {!active && !admin ? (
             <section className="sheet">
-              <p>{canStart ? 'أول 3 أوراق مجانية.' : 'استخدمت أوراقك المجانية الثلاث.'} النسخة الكاملة تفتح الأوراق الـ15 كلها.</p>
+              <p>{canStart ? 'أول 3 أوراق مجانية.' : 'استخدمت أوراقك المجانية الثلاث.'} النسخة الكاملة تفتح الأوراق الـ15 كلها، وتدفع ثمنها مرة واحدة.</p>
               <p className="price gap">{pay.priceText}</p>
               <a className="btn line gap" href="#/activate">فعّل النسخة الكاملة</a>
             </section>
