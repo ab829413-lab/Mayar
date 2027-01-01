@@ -69,7 +69,7 @@ export function Me() {
 
       <a className="btn plain gap" href={whatsapp(pay.whatsappNumber, 'السلام عليكم، عندي سؤال عن معيار.')} target="_blank" rel="noreferrer">اسألنا على واتساب</a>
       {admin ? <a className="btn plain" href="#/admin">أكواد التفعيل والسعر</a> : null}
-      <p className="foot-note">معيار أداة مستقلة، وليس موقعًا رسميًا لأي جامعة.<br />أوراقك لا تظهر لأي مستخدم آخر، ولا نطلب رقم هاتفك ولا كلمة مرورك.</p>
+      <p className="foot-note">معيار أداة مستقلة، وليس موقعًا رسميًا لأي جامعة.<br />أوراقك لا تظهر لأي مستخدم آخر، ولا نطلب رقم هاتفك ولا كلمة مرورك.<br />الإصدار 3.1</p>
     </main>
   );
 }

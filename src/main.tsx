@@ -27,9 +27,10 @@ class Guard extends Component<{ children: ReactNode }, { bad: string }> {
 // نسخة جديدة نُشرت: تظهر من أول زيارة، لا من الثانية. ولا نقطع طالبًا وهو يصوّر أو يكتب.
 if (navigator.serviceWorker?.controller) {
   const opened = Date.now(), refresh = () => { store.flush(); location.reload(); };
+  const busy = () => location.hash.startsWith('#/p/');
   let waiting = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (Date.now() - opened < 10000) refresh(); else waiting = true; });
-  document.addEventListener('visibilitychange', () => { if (waiting && document.visibilityState === 'visible' && !location.hash.startsWith('#/p/')) refresh(); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (Date.now() - opened < 10000 && !busy()) refresh(); else waiting = true; });
+  document.addEventListener('visibilitychange', () => { if (waiting && document.visibilityState === 'visible' && !busy()) refresh(); });
 }
 
 store.open(store.lastOwner() ?? 'guest');
