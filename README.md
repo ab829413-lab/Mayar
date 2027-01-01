@@ -8,6 +8,7 @@
 - `src/data/forms.ts`: النماذج الجاهزة للتنزيل.
 - `src/lib/store.ts` و `merge.ts` و `sync.ts`: الحفظ على الهاتف، والجمع بين النسخ، والحفظ على الحساب.
 - `src/lib/portfolio.ts` و `docx.ts`: محتوى ملف Word وكتابته.
+- `src/data/self.ts`: جمل أداة التقييم الذاتي (ثلاث لكل معيار فرعي) وألوان الخبرات. `src/lib/selfdoc.ts` ملف Word الخاص بها، و`selfcloud.ts` حفظها على الحساب بمعزل عن الأوراق.
 - `src/screens/`: الشاشات.
 
 ## قواعد لا تُكسر

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { SELF } from '../data/self';
 import { CHANGES, PAPERS } from '../data/papers';
 import { formOf } from '../data/forms';
 import { ALL_INDICATORS } from '../data/standards';
 import { autoText, togglePick } from './compose';
 import { newPaper, emptyWho, Paper } from './model';
+import { SUBS } from './self';
 
 const paper = (kind: Paper['kind'], change: string[] = []): Paper => ({ ...newPaper(kind as never, emptyWho()), change });
 
@@ -44,4 +46,13 @@ test('الإجابات المتناقضة لا تجتمع', () => {
 
 test('لكل ورقة نموذج جاهز باسم صالح', () => {
   for (const k of PAPERS) { const f = formOf(k.id, { name: 'س', subject: 'العلوم', grade: 'الرابع', topic: 'درس', uni: '', school: '' }); assert.ok(f.blocks.length > 0); assert.doesNotMatch(f.file, /[\\/:*?"<>|]/); }
+});
+
+test('أداة التقييم الذاتي: ثلاث جمل مختلفة لكل معيار فرعي، بصيغة المتكلم وقصيرة', () => {
+  assert.deepEqual(SUBS.map((x) => x.code), Object.keys(SELF));
+  assert.equal(SUBS.length, 10);
+  assert.equal(SUBS.flatMap((x) => x.codes).length, 38);
+  const all = Object.values(SELF).flat();
+  assert.equal(new Set(all).size, 30);
+  for (const t of all) { assert.ok(/^(أ|صفي)/.test(t) && t.endsWith('.') && !/\s{2}/.test(t), t); assert.ok([...t].length <= 75, t); }
 });

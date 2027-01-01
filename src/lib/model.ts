@@ -1,4 +1,5 @@
 import { KIND, KindId } from '../data/papers';
+import type { SelfMarks } from './self';
 
 /** إجابة الطالب عن سؤال مؤشر واحد. */
 export interface Answer {
@@ -69,6 +70,8 @@ export interface Box {
   syncedWho: number;
   /** نماذج نزّلها الطالب ليستخدمها ثم يعود. */
   forms: Record<string, number>;
+  /** اختيارات أداة التقييم الذاتي. */
+  self: SelfMarks;
 }
 
 export const OLDER_LIMIT = 40;
@@ -78,7 +81,7 @@ export const emptyWho = (): Who => ({
 });
 
 export const emptyBox = (): Box => ({
-  v: 3, started: false, who: emptyWho(), papers: {}, gone: {}, older: [], synced: {}, syncedWho: 0, forms: {},
+  v: 3, started: false, who: emptyWho(), papers: {}, gone: {}, older: [], synced: {}, syncedWho: 0, forms: {}, self: {},
 });
 
 export const today = (d = new Date()): string =>

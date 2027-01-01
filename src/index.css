@@ -85,7 +85,7 @@ svg { flex: none; display: block; }
 .cells i.next { background: var(--marker); outline: 1px solid #d9bd2f; outline-offset: -1px; }
 
 /* ما عليك الآن */
-.now { background: var(--paper); border-radius: 5px; padding: 18px 18px 20px; }
+.now:not(.tick) { background: var(--paper); border-radius: 5px; padding: 18px 18px 20px; }
 .now h2 { font-size: 1.5rem; font-weight: 700; margin: 2px 0 8px; }
 .now p { margin-bottom: 16px; }
 

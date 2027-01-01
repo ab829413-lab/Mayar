@@ -1,6 +1,7 @@
 import { Box, Paper, emptyBox, emptyWho, papersOf } from './model';
 import { mergeBoxes } from './merge';
 import { OLD_KEYS, importOld } from './oldversion';
+import { cleanSelf } from './self';
 
 export type Owner = 'guest' | `u:${string}`;
 const PRE = 'mayar3:';
@@ -36,7 +37,7 @@ export function readBox(raw: unknown): Box | null {
   const nums = (v: unknown): Record<string, number> => (isObj(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === 'number')) : {});
   return {
     ...box, started: raw.started === true, who: { ...emptyWho(), ...(isObj(raw.who) ? raw.who : {}) }, gone: nums(raw.gone), synced: nums(raw.synced),
-    older: Array.isArray(raw.older) ? raw.older.map(clean).filter((p): p is Paper => !!p) : [], syncedWho: Number(raw.syncedWho) || 0, forms: nums(raw.forms),
+    older: Array.isArray(raw.older) ? raw.older.map(clean).filter((p): p is Paper => !!p) : [], syncedWho: Number(raw.syncedWho) || 0, forms: nums(raw.forms), self: cleanSelf(raw.self),
   };
 }
 const parseBox = (raw: string | null): Box | null => { try { return readBox(JSON.parse(raw ?? '')); } catch { return null; } };

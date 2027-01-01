@@ -1,4 +1,5 @@
 import { Box, OLDER_LIMIT, Paper, Who, hasContent, papersOf, tick } from './model';
+import { mergeSelf } from './self';
 
 /** ما يراه الطالب من الورقة؛ الصور خارج المقارنة لأنها لا تنتقل بين الأجهزة. */
 const face = (p: Paper): string =>
@@ -31,7 +32,7 @@ export function mergeBoxes(a: Box, b: Box): Box {
   const synced: Record<string, number> = { ...a.synced };
   for (const [id, t] of Object.entries(b.synced)) synced[id] = Math.max(synced[id] ?? 0, t);
   return {
-    v: 3, started: a.started || b.started, who: b.who.at > a.who.at ? b.who : a.who, papers, gone, synced, forms,
+    v: 3, started: a.started || b.started, who: b.who.at > a.who.at ? b.who : a.who, papers, gone, synced, forms, self: mergeSelf(a.self, b.self),
     older: addOlder([...a.older, ...b.older].sort((x, y) => y.at - x.at)), syncedWho: Math.max(a.syncedWho, b.syncedWho),
   };
 }
@@ -124,5 +125,5 @@ export function restoreBox(cur: Box, file: Box): { box: Box; added: number } {
       delete gone[p.id]; added += 1;
     } else if (sameFace(here, p)) { if (p.photos.length && !here.photos.length) papers[p.id] = { ...here, photos: p.photos }; } else if (p.at > here.at) { older = addOlder(older, here); papers[p.id] = p; added += 1; } else older = addOlder(older, p);
   }
-  return { added, box: { ...cur, started: true, papers, gone, older, who: cur.who.name || cur.who.at > file.who.at ? cur.who : { ...file.who, at: tick(cur.who.at) }, forms: { ...file.forms, ...cur.forms } } };
+  return { added, box: { ...cur, started: true, papers, gone, older, who: cur.who.name || cur.who.at > file.who.at ? cur.who : { ...file.who, at: tick(cur.who.at) }, forms: { ...file.forms, ...cur.forms }, self: mergeSelf(cur.self, file.self) } };
 }

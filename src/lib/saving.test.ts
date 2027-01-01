@@ -5,6 +5,7 @@ import { textFor } from './compose';
 import { mergeBoxes, mergeCloud, pendingOf, removePaper, restoreBox } from './merge';
 import { Box, Paper, emptyBox, emptyWho, newPaper } from './model';
 import { importOld, OLD_KEYS } from './oldversion';
+import { SelfMarks, cleanSelf, isComplete, oldMarks, SUBS } from './self';
 import { fromRow, toRow } from './wire';
 
 const mk = (id: string, at: number, topic = id, more: Partial<Paper> = {}): Paper => ({ ...newPaper('lesson', { ...emptyWho(), grade: 'الرابع' }), id, at, made: 1, topic, a: { '2.1.1': { p: ['a'] } }, ...more });
@@ -90,4 +91,22 @@ test('شواهد النسخة السابقة تنتقل كما هي، وبلا �
   assert.deepEqual([row.indicatorCode, row.title, row.reflection, row.mentorFeedback, row.experience, row.artifactCode, row.date], ['1.1.1', 'عe1', 'نص e1', 'م', 2, 'c', '2026-12-01']);
   assert.equal(importOld(() => null), null);
   assert.equal(importOld(() => '{تالف'), null);
+});
+
+test('التقييم الذاتي: الأحدث يبقى، ولا يضيع عند الجمع أو إرجاع نسخة', () => {
+  const a: SelfMarks = { '1/2.1': { v: 1, at: 5 }, '1/2.2': { v: 2, at: 9 } }, b: SelfMarks = { '1/2.1': { v: 3, at: 8 }, '2/2.1': { v: 2, at: 3 } };
+  const want = { '1/2.1': { v: 3, at: 8 }, '1/2.2': { v: 2, at: 9 }, '2/2.1': { v: 2, at: 3 } };
+  assert.deepEqual(mergeBoxes(box([], { self: a }), box([], { self: b })).self, want);
+  assert.deepEqual(restoreBox(box([], { self: a }), box([], { self: b })).box.self, want);
+  assert.deepEqual(mergeCloud(box([mk('a', 5)], { self: a }), cloud([]), true).self, a);
+  assert.deepEqual(removePaper(box([mk('a', 5)], { self: a }), 'a').self, a);
+});
+
+test('التقييم الذاتي: لا يُقرأ إلا الصحيح، واختيارات النسخة السابقة تصير تذكيرًا', () => {
+  assert.deepEqual(cleanSelf({ '1/2.1': { v: 2, at: 4 }, '1/9.9': { v: 2, at: 4 }, '4/2.1': { v: 2, at: 4 }, '2/2.1': { v: 7, at: 4 }, '3/2.1': null }), { '1/2.1': { v: 2, at: 4 } });
+  assert.deepEqual(cleanSelf(undefined), {});
+  assert.equal(isComplete(Object.fromEntries(SUBS.map((s) => [`2/${s.code}`, { v: 1 as const, at: 1 }])), 2), true);
+  assert.deepEqual(oldMarks({ '2.1.1': 'working_at', '2.1.2': 'working_towards', '2.1.3': 'exceeding', '1.4.1': 'none' }), { '0/2.1': { v: 2, at: 1 } });
+  const raw = JSON.stringify({ profile: { onboarded: true, name: 'سارة' }, records: { '2.1.1': { mastery: 'exceeding', evidences: [] } } });
+  assert.deepEqual(importOld((k) => (k === OLD_KEYS.main ? raw : null))!.self, { '0/2.1': { v: 3, at: 1 } });
 });

@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../app-context';
 import { UNIVERSITIES } from '../data/papers';
+import { EXPS } from '../data/self';
 import { STANDARDS } from '../data/standards';
 import { paperName } from '../lib/compose';
 import { buildDocx } from '../lib/docx';
 import { insideApp, isIOS, saveFile } from '../lib/env';
-import { Who, papersOf, tick } from '../lib/model';
+import { Box, Who, papersOf, tick } from '../lib/model';
 import { getPhoto } from '../lib/photos';
 import { collect, portfolioBlocks, statement } from '../lib/portfolio';
 import { isDone, rowsOf, tipFor } from '../lib/progress';
+import { countOf } from '../lib/self';
 import { store } from '../lib/store';
 import { Field, Icon, Pick, go, indicatorsWord, papersWord, toast } from '../ui';
 import { Tabs, openRow } from './Home';
@@ -17,11 +19,17 @@ import { LeaveApp } from './Start';
 export const setWho = (part: Partial<Who>, soft = false): void => store.commit((b) => ({ ...b, who: { ...b.who, ...part, at: tick(b.who.at) } }), soft);
 const TRACKS = { 'قبل الخدمة (الدبلوم العالي)': 'pre_service', 'أثناء الخدمة (الدبلوم المهني)': 'in_service' } as const;
 
+/** الصور الموجودة فعلًا على هذا الجهاز، لأن أرقام الملاحق تُبنى عليها. */
+export function usePhotosHere(box: Box): { have: Set<string> | undefined; ids: string } {
+  const [have, setHave] = useState<Set<string>>(), ids = papersOf(box).flatMap((p) => p.photos).join();
+  useEffect(() => { let live = true; void Promise.all(ids ? ids.split(',').map(async (id) => ((await getPhoto(id).catch(() => undefined)) ? id : '')) : []).then((l) => { if (live) setHave(new Set(l.filter(Boolean))); }); return () => { live = false; }; }, [ids]);
+  return { have, ids };
+}
+
 export function FileScreen() {
   const { box, active, admin, pay, user, canStart } = useApp(), w = box.who;
-  const [have, setHave] = useState<Set<string>>(), [busy, setBusy] = useState(false), [need, setNeed] = useState(false), [done, setDone] = useState(false), name = useRef<HTMLInputElement>(null);
-  const ids = papersOf(box).flatMap((p) => p.photos).join();
-  useEffect(() => { let live = true; void Promise.all(ids ? ids.split(',').map(async (id) => ((await getPhoto(id).catch(() => undefined)) ? id : '')) : []).then((l) => { if (live) setHave(new Set(l.filter(Boolean))); }); return () => { live = false; }; }, [ids]);
+  const [busy, setBusy] = useState(false), [need, setNeed] = useState(false), [done, setDone] = useState(false), name = useRef<HTMLInputElement>(null);
+  const { have, ids } = usePhotosHere(box);
   const pf = useMemo(() => collect(box, have), [box, have]), rows = useMemo(() => rowsOf(box), [box]);
   const lacking = rows.filter((r) => !isDone(r) || r.missing.length || r.needsPhoto), lost = have ? ids.split(',').filter((i) => i && !have.has(i)).length : 0;
   const app = insideApp(), other = w.uni && !UNIVERSITIES.includes(w.uni);
@@ -65,6 +73,11 @@ export function FileScreen() {
             {lost ? <p className="warn gap">{lost === 1 ? 'صورة واحدة لم تعد' : `${lost} صور لم تعد`} على هذا الهاتف ولن تدخل الملف. أضفها من جديد من ورقتها.</p> : null}
             <button type="button" className="btn main gap-2" disabled={busy} onClick={() => void download()}><Icon n="down" />{busy ? 'يُجهَّز الملف' : 'نزّل ملف Word'}</button>
             {done ? <p className="yes gap">{isIOS() ? 'نزل الملف في تطبيق «الملفات».' : 'نزل الملف في مجلد التنزيلات.'} اقرأه كاملًا وراجعه مع مشرفك قبل التسليم.{!user ? <> وحتى لا تضيع أوراقك <a href="#/me">احفظها على حسابك</a>.</> : null}</p> : null}
+          </section>
+          <section className="sheet">
+            <h2 style={{ fontSize: '1.15rem' }}>أداة التقييم الذاتي</h2>
+            <p className="gap">تطلبها الجامعة عادةً في نهاية كل خبرة مدرسية. تختار 10 جمل تشبهك، ونضع نحن الأدلة من أوراقك.</p>
+            <a className="btn line gap" href="#/self">{EXPS.some((e) => countOf(box.self, e.n)) ? 'افتحها' : 'ابدأها'}</a>
           </section>
           {!active && !admin ? (
             <section className="sheet">

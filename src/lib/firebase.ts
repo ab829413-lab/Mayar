@@ -11,6 +11,7 @@ import { Box, Paper, Who, codesOf } from './model';
 import {
   DEFAULT_PAYMENT_CONFIG, LICENSE_PLAN_LIFETIME, LicenseStatus, PaymentConfig, isValidActivationCodeFormat, normalizeActivationCode, sanitizePaymentConfig,
 } from './licensing';
+import { Level, MASTERY, SelfMarks, keyOf, oldMarks } from './self';
 import { Row, fromRow, toRow } from './wire';
 
 const env = import.meta.env;
@@ -188,6 +189,34 @@ export async function push(uid: string, box: Box, plan: Plan, cloud: Cloud, unli
   if (unlimited) for (let i = 0; i < plan.put.length; i += 5) await Promise.all(plan.put.slice(i, i + 5).map(sendOne));
   else for (const p of plan.put) await sendOne(p);
   return out;
+}
+
+// ───── أداة التقييم الذاتي ─────
+// مكانها في الحساب منفصل عن الأوراق، فلا يمس أي شيء هنا شاهدًا.
+
+export async function pullSelf(uid: string): Promise<SelfMarks> {
+  const docs = await listAll(uid, 'indicators').catch((e) => { throw fail(e); }), out: SelfMarks = {}, old: Record<string, string> = {};
+  for (const d of docs) {
+    const x = d.data(), v = MASTERY.indexOf(str(x.mastery)), m = d.id.match(/^self([1-3])_(\d)_(\d)$/);
+    if (v <= 0) continue;
+    if (m) out[keyOf(Number(m[1]), `${m[2]}.${m[3]}`)] = { v: v as Level, at: Number(x.clientUpdatedAt) || millis(x.updatedAt) || 1 }; else old[str(x.indicatorCode)] = str(x.mastery);
+  }
+  return { ...oldMarks(old), ...out };
+}
+
+/** known: ما هو موجود في الحساب أصلًا فيُعدَّل، وغيره يُضاف. */
+export async function pushSelf(uid: string, marks: SelfMarks, known: SelfMarks): Promise<void> {
+  const write = (stamped: boolean): Promise<void> => {
+    const b = writeBatch(db), at = serverTimestamp();
+    for (const [key, m] of Object.entries(marks)) {
+      const [exp, sub] = key.split('/'), ref = doc(db, 'users', uid, 'indicators', `self${exp}_${sub.replace('.', '_')}`);
+      const change = { mastery: MASTERY[m.v], updatedAt: at, ...(stamped ? { clientUpdatedAt: Math.floor(m.at) } : {}) };
+      if (known[key]) b.update(ref, change); else b.set(ref, { ownerId: uid, indicatorCode: `${sub}.1`, ...change, createdAt: at });
+    }
+    return commit(b);
+  };
+  // قواعد أقدم في قاعدة البيانات لا تعرف وقت الجهاز: نجرب الصيغة الأولى
+  await write(true).catch((e) => { if (codeOf(e) === 'permission-denied') return write(false); throw e; }).catch((e) => { throw fail(e); });
 }
 
 // ───── التفعيل والأكواد والدفع (كما في النسخة السابقة) ─────

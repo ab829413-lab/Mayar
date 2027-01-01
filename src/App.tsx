@@ -16,6 +16,7 @@ import { Home } from './screens/Home';
 import { Me } from './screens/Me';
 import { Old } from './screens/Old';
 import { NewPaper, PaperScreen } from './screens/Paper';
+import { SelfScreen } from './screens/Self';
 import { Start } from './screens/Start';
 import { Toast, papersWord, toast, useRoute, useStore } from './ui';
 
@@ -83,7 +84,7 @@ export default function App() {
   if (!known && !box.started && hasOld()) return <main className="page"><p className="gap-2">ننقل شواهدك السابقة. لحظة.</p></main>;
   const screen = claim ? <Claim onDone={() => setClaim(false)} uid={user!.uid} />
     : name === 'admin' ? <Admin /> : name === 'me' ? <Me /> : name === 'activate' ? <Activate />
-      : !box.started ? <Start /> : name === 'file' ? <FileScreen /> : name === 'old' ? <Old />
+      : !box.started ? <Start /> : name === 'file' ? <FileScreen /> : name === 'old' ? <Old /> : name === 'self' ? <SelfScreen exp={a} step={b} />
         : name === 'new' ? <NewPaper key={a} kind={a as KindId} /> : name === 'p' ? <PaperScreen key={a} id={a} step={b || 'next'} /> : <Home />;
   return (
     <Ctx.Provider value={{ box, user, active, admin, pay, setPay, busy, signIn, signOut, canStart }}>

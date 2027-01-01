@@ -1,5 +1,6 @@
 import { Box, OldEvidence, Paper, Who, emptyBox } from './model';
 import { addOlder } from './merge';
+import { oldMarks } from './self';
 
 // مفاتيح النسخة السابقة. نقرؤها فقط ولا نغيّرها ولا نحذفها أبدًا.
 export const OLD_KEYS = { main: 'miyar_portfolio_v1', last: 'miyar_portfolio_last_good_v1', recovery: 'miyar_portfolio_recovery_v1' } as const;
@@ -45,5 +46,6 @@ export function importOld(get: (key: string) => string | null): Box | null {
     ...box.who, name: str(profile.name).trim(), subject: str(profile.specialty).trim(), uni: str(profile.institution).trim(), year: str(profile.cohort).trim(),
     track: profile.track === 'in_service' ? 'in_service' : 'pre_service', at: 1,
   };
-  return { ...box, who, papers: Object.fromEntries(papers.map((p) => [p.id, p])), older: addOlder([], ...spare) };
+  const levels = Object.fromEntries(Object.entries(main && isObj(main.records) ? main.records : {}).flatMap(([c, r]) => (isObj(r) ? [[c, str(r.mastery)]] : [])));
+  return { ...box, who, papers: Object.fromEntries(papers.map((p) => [p.id, p])), older: addOlder([], ...spare), self: oldMarks(levels) };
 }
