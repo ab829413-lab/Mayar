@@ -1,6 +1,6 @@
 import { Box, Paper, emptyBox, emptyWho, papersOf } from './model';
 import { mergeBoxes } from './merge';
-import { importOld } from './oldversion';
+import { OLD_KEYS, importOld } from './oldversion';
 
 export type Owner = 'guest' | `u:${string}`;
 const PRE = 'mayar3:';
@@ -145,12 +145,13 @@ class Store {
   lastOwner(): Owner | null { return ls.get(`${PRE}last`) as Owner | null; }
   hasAccountsHere(): boolean { try { return Object.keys(localStorage).some((k) => k.startsWith(`${PRE}u:`)); } catch { return false; } }
 
-  /** مرة واحدة لكل جهاز: شواهد النسخة السابقة تدخل ملف من كان يستخدمه. */
+  /** شواهد النسخة السابقة تدخل ملف من كان يستخدمها. تُعاد فقط إذا تغيّرت، كأن بقيت النسخة القديمة مفتوحة في تبويب آخر. */
   bringOld(): number {
-    if (ls.get(`${PRE}old`)) return 0;
+    const raw = ls.get(OLD_KEYS.main) ?? '', mark = `${raw.length}:${[...raw].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7)}`;
+    if (ls.get(`${PRE}old`) === mark) return 0;
     const old = importOld((k) => ls.get(k));
     if (old) this.commit((b) => mergeBoxes(b.who.at ? b : { ...b, who: old.who }, old));
-    if (this.saved) ls.set(`${PRE}old`, String(Date.now()));
+    if (this.saved) ls.set(`${PRE}old`, mark);
     return old ? papersOf(old).length : 0;
   }
 

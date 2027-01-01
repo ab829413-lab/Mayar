@@ -24,6 +24,7 @@ const SIGN_IN: [RegExp, string][] = [
   [/popup-closed|cancelled-popup/, 'أُغلقت نافذة الدخول قبل أن تكتمل.'], [/popup-blocked/, 'المتصفح منع نافذة الدخول. اسمح بالنوافذ المنبثقة لهذا الموقع، ثم حاول.'],
   [/unauthorized-domain/, 'الدخول غير مفعّل على هذا الرابط بعد. أخبرنا على واتساب.'], [/network/, 'تعذر الاتصال. تأكد من الإنترنت وحاول مرة ثانية.'],
 ];
+const saidNo = (): string => { try { return sessionStorage.getItem('mayar3:no') ?? ''; } catch { return ''; } };
 const hasOld = (): boolean => { try { return !localStorage.getItem('mayar3:old') && !!localStorage.getItem(OLD_KEYS.main); } catch { return false; } };
 
 export default function App() {
@@ -44,7 +45,7 @@ export default function App() {
       setUser(u);
       if (u && fb.current) {
         const guest = store.guest(), full = !!guest && papersOf(guest).some(hasContent);
-        setClaim(full && sessionStorage.getItem('mayar3:no') !== u.uid);
+        setClaim(full && saidNo() !== u.uid);
         // اختار مبحثه وصفه قبل الدخول: لا نسأله مرة ثانية
         if (guest?.started && !full && !store.box.started) store.commit((b) => ({ ...b, started: true, who: b.who.at ? b.who : guest.who }));
         setActive(loadOfflineLicenseCache(u.uid));

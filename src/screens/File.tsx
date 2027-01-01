@@ -4,7 +4,7 @@ import { UNIVERSITIES } from '../data/papers';
 import { STANDARDS } from '../data/standards';
 import { paperName } from '../lib/compose';
 import { buildDocx } from '../lib/docx';
-import { insideApp, saveFile } from '../lib/env';
+import { insideApp, isIOS, saveFile } from '../lib/env';
 import { Who, papersOf, tick } from '../lib/model';
 import { getPhoto } from '../lib/photos';
 import { collect, portfolioBlocks, statement } from '../lib/portfolio';
@@ -64,7 +64,7 @@ export function FileScreen() {
             </details>
             {lost ? <p className="warn gap">{lost === 1 ? 'صورة واحدة لم تعد' : `${lost} صور لم تعد`} على هذا الهاتف ولن تدخل الملف. أضفها من جديد من ورقتها.</p> : null}
             <button type="button" className="btn main gap-2" disabled={busy} onClick={() => void download()}><Icon n="down" />{busy ? 'يُجهَّز الملف' : 'نزّل ملف Word'}</button>
-            {done ? <p className="yes gap">نزل الملف في مجلد التنزيلات. اقرأه كاملًا وراجعه مع مشرفك قبل التسليم.{!user ? <> وحتى لا تضيع أوراقك <a href="#/me">احفظها على حسابك</a>.</> : null}</p> : null}
+            {done ? <p className="yes gap">{isIOS() ? 'نزل الملف في تطبيق «الملفات».' : 'نزل الملف في مجلد التنزيلات.'} اقرأه كاملًا وراجعه مع مشرفك قبل التسليم.{!user ? <> وحتى لا تضيع أوراقك <a href="#/me">احفظها على حسابك</a>.</> : null}</p> : null}
           </section>
           {!active && !admin ? (
             <section className="sheet">

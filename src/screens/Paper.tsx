@@ -102,7 +102,10 @@ export function usePhotos(id: string) {
     setBusy(true); setBad('');
     const room = MAX_PHOTOS - (store.box.papers[id]?.photos.length ?? 0), list = [...files].slice(0, Math.max(0, room));
     for (const f of list) {
-      try { const ref = await addPhoto(await shrink(f)); edit(id, (p) => ({ ...p, photos: [...p.photos, ref] })); } catch { setBad('لم نستطع فتح هذه الصورة. صوّر الورقة من الكاميرا، أو اختر صورة أخرى.'); }
+      const small = await shrink(f).catch(() => null);
+      if (!small) { setBad('لم نستطع فتح هذه الصورة. صوّر الورقة من الكاميرا، أو اختر صورة أخرى.'); continue; }
+      const ref = await addPhoto(small).catch(() => '');
+      if (ref) edit(id, (p) => ({ ...p, photos: [...p.photos, ref] })); else setBad('المتصفح لم يسمح بحفظ الصورة. اخرج من التصفح الخفي، أو فرّغ مساحة على الهاتف.');
     }
     if (files.length > list.length) setBad(`يكفي ${MAX_PHOTOS} صور لكل ورقة.`);
     if (cam.current) cam.current.value = ''; if (pick.current) pick.current.value = '';
@@ -175,8 +178,8 @@ function TopicStep({ p, kind, next }: { p: Paper; kind: PaperKind; next: () => v
   );
 }
 
-const Options = ({ options, picks, onToggle }: { options: Option[]; picks: string[]; onToggle: (k: string) => void }) => (
-  <div className="opts" role="group">
+const Options = ({ label, options, picks, onToggle }: { label: string; options: Option[]; picks: string[]; onToggle: (k: string) => void }) => (
+  <div className="opts" role="group" aria-label={label}>
     {options.map((o) => <button type="button" role="checkbox" aria-checked={picks.includes(o.k)} key={o.k} className="opt" onClick={() => onToggle(o.k)}><Tick on={picks.includes(o.k)} now={picks.includes(o.k)} />{o.label}</button>)}
   </div>
 );
@@ -187,7 +190,7 @@ function QuestionStep({ p, q, kind, next }: { p: Paper; q: Question; kind: Paper
     <>
       <h1 className="ask"><span className="mark">{q.ask}</span></h1>
       <p className="soft">يمكنك اختيار أكثر من إجابة.</p>
-      <Options options={q.options} picks={a.p} onToggle={(k) => { setNeed(false); answer(p.id, q.code, (x) => ({ ...x, p: togglePick(q.options, x.p, k), no: undefined, text: undefined })); }} />
+      <Options label={q.ask} options={q.options} picks={a.p} onToggle={(k) => { setNeed(false); answer(p.id, q.code, (x) => ({ ...x, p: togglePick(q.options, x.p, k), no: undefined, text: undefined })); }} />
       {own ? <div className="gap"><Field label="بكلماتك" hint="(سطر واحد يكفي)"><textarea className="in" rows={2} maxLength={200} value={a.own ?? ''} onChange={(e) => { setNeed(false); answer(p.id, q.code, (x) => ({ ...x, own: e.target.value, no: undefined, text: undefined }), true); }} /></Field></div>
         : <button type="button" className="linkish gap" onClick={() => setOwn(true)}>أضف شيئًا بكلماتك</button>}
       {need ? <p className="warn gap" role="alert">اختر إجابة، أو اضغط «لا شيء من هذا».</p> : null}
@@ -206,7 +209,7 @@ function ChangeStep({ p, kind, next }: { p: Paper; kind: PaperKind; next: () => 
     <>
       <h1 className="ask"><span className="mark">ماذا لاحظت على طلابك بعدها؟</span></h1>
       <p className="soft">اختر ما رأيته فعلًا فقط.</p>
-      <Options options={list} picks={p.change} onToggle={(k) => edit(p.id, (x) => ({ ...x, change: togglePick(list, x.change, k) }))} />
+      <Options label="ماذا لاحظت على طلابك بعدها؟" options={list} picks={p.change} onToggle={(k) => edit(p.id, (x) => ({ ...x, change: togglePick(list, x.change, k) }))} />
       <div className="bar"><div><button type="button" className="btn main" onClick={next}>{p.change.length ? 'التالي' : 'تخطَّ هذا السؤال'}</button></div></div>
     </>
   );
