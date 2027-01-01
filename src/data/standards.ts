@@ -1,4 +1,19 @@
-import { Indicator, StandardGroup } from '../types';
+export interface Indicator {
+  code: string;
+  text: string;
+  whatAssessorLooksFor: string;
+  subStandardCode: string;
+  subStandardTitle: string;
+  standardId: number;
+  standardTitle: string;
+}
+export interface StandardGroup {
+  id: number;
+  title: string;
+  shortTitle: string;
+  description: string;
+  subStandards: { code: string; title: string; indicators: { code: string; text: string; whatAssessorLooksFor: string }[] }[];
+}
 
 export const STANDARDS_SOURCE_INFO = {
   code: '01-02-2022_Teachers_Standards_AR_V2.0_Final',
