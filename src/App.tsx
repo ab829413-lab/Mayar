@@ -17,10 +17,9 @@ import { Me } from './screens/Me';
 import { Old } from './screens/Old';
 import { NewPaper, PaperScreen } from './screens/Paper';
 import { Start } from './screens/Start';
-import { Toast, papersWord, toast, useStore } from './ui';
+import { Toast, papersWord, toast, useRoute, useStore } from './ui';
 
 type Fb = typeof import('./lib/firebase');
-const parse = (): string[] => (!location.hash && /^\/admin\/?$/.test(location.pathname) ? ['admin'] : location.hash.replace(/^#\/?/, '').split('/').filter(Boolean));
 const SIGN_IN: [RegExp, string][] = [
   [/popup-closed|cancelled-popup/, 'أُغلقت نافذة الدخول قبل أن تكتمل.'], [/popup-blocked/, 'المتصفح منع نافذة الدخول. اسمح بالنوافذ المنبثقة لهذا الموقع، ثم حاول.'],
   [/unauthorized-domain/, 'الدخول غير مفعّل على هذا الرابط بعد. أخبرنا على واتساب.'], [/network/, 'تعذر الاتصال. تأكد من الإنترنت وحاول مرة ثانية.'],
@@ -28,13 +27,13 @@ const SIGN_IN: [RegExp, string][] = [
 const hasOld = (): boolean => { try { return !localStorage.getItem('mayar3:old') && !!localStorage.getItem(OLD_KEYS.main); } catch { return false; } };
 
 export default function App() {
-  const { box, owner, damage } = useStore(), [route, setRoute] = useState(parse);
+  const { box, owner, damage } = useStore(), route = useRoute();
   const [user, setUser] = useState<Person | null>(null), [known, setKnown] = useState(false), [active, setActive] = useState(false), [pay, setPay] = useState(DEFAULT_PAYMENT_CONFIG), [busy, setBusy] = useState(false), [claim, setClaim] = useState(false);
   const fb = useRef<Fb | null>(null), admin = isAdminEmail(user?.email);
 
   useEffect(() => {
-    const onHash = () => setRoute(parse()), flush = () => store.flush(), hide = () => { if (document.visibilityState === 'hidden') store.flush(); };
-    window.addEventListener('hashchange', onHash); window.addEventListener('popstate', onHash); window.addEventListener('storage', store.onStorage); window.addEventListener('pagehide', flush); document.addEventListener('visibilitychange', hide);
+    const flush = () => store.flush(), hide = () => { if (document.visibilityState === 'hidden') store.flush(); };
+    window.addEventListener('storage', store.onStorage); window.addEventListener('pagehide', flush); document.addEventListener('visibilitychange', hide);
     let offUser = () => {}, offLicense = () => {}, live = true;
     const enter = (u: Person | null) => {
       if (!live) return;
@@ -62,7 +61,7 @@ export default function App() {
       void m.getPaymentConfig().then((p) => { if (live) setPay(p); });
     }).catch(() => undefined);
     const tidy = window.setTimeout(() => void tidyPhotos(store.photoIds()).catch(() => undefined), 15000);
-    return () => { live = false; clearTimeout(slow); clearTimeout(tidy); offUser(); offLicense(); window.removeEventListener('hashchange', onHash); window.removeEventListener('popstate', onHash); window.removeEventListener('storage', store.onStorage); window.removeEventListener('pagehide', flush); document.removeEventListener('visibilitychange', hide); };
+    return () => { live = false; clearTimeout(slow); clearTimeout(tidy); offUser(); offLicense(); window.removeEventListener('storage', store.onStorage); window.removeEventListener('pagehide', flush); document.removeEventListener('visibilitychange', hide); };
   }, []);
 
   useEffect(() => { if (user && owner === `u:${user.uid}`) sync.start(user.uid, active || admin); }, [user, owner, active, admin]);

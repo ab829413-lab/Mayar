@@ -5,12 +5,22 @@ import { sync } from './lib/sync';
 export const useStore = () => useSyncExternalStore(store.subscribe, store.getSnapshot);
 export const useSync = () => useSyncExternalStore(sync.subscribe, sync.getSnapshot);
 
+// العنوان بعد # هو الشاشة المفتوحة. يُقرأ هنا وحده، فلا تضيع نقلة تحدث قبل اكتمال الصفحة.
+const parse = (): string[] => (!location.hash && /^\/admin\/?$/.test(location.pathname) ? ['admin'] : location.hash.replace(/^#\/?/, '').split('/').filter(Boolean));
+let route = parse(), moved = 0;
+const watchers = new Set<() => void>();
+const changed = (): void => { route = parse(); watchers.forEach((f) => f()); };
+window.addEventListener('hashchange', () => { moved += 1; changed(); });
+window.addEventListener('popstate', changed);
+const watch = (f: () => void): (() => void) => { watchers.add(f); return () => watchers.delete(f); };
+export const useRoute = (): string[] => useSyncExternalStore(watch, () => route);
+
 export const go = (to: string, replace = false): void => {
-  const url = `${location.pathname === '/admin' ? '/' : location.pathname}${location.search}#/${to}`;
-  if (replace) { history.replaceState(null, '', url); window.dispatchEvent(new HashChangeEvent('hashchange')); } else if (location.pathname === '/admin') { history.pushState(null, '', url); window.dispatchEvent(new HashChangeEvent('hashchange')); } else location.hash = `/${to}`;
+  const inside = !/^\/admin\/?$/.test(location.pathname), url = `${inside ? location.pathname : '/'}${location.search}#/${to}`;
+  if (inside && !replace) { location.hash = `/${to}`; return; }
+  if (replace) history.replaceState(null, '', url); else { history.pushState(null, '', url); moved += 1; }
+  changed();
 };
-let moved = 0;
-window.addEventListener('hashchange', () => { moved += 1; });
 /** رجوع إلى الشاشة السابقة داخل معيار، أو إلى البداية إذا فُتحت هذه الشاشة مباشرة. */
 export const back = (fallback = ''): void => { if (moved > 0) history.back(); else go(fallback, true); };
 
