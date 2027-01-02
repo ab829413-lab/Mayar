@@ -10,6 +10,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="معيار" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <meta property="og:title" content="معيار: ملفك في دبلوم المعلمين، نرتّبه معك" />
@@ -20,6 +21,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400..700&display=swap" rel="stylesheet" />
+    <script>
+      // ملف لم يصل بعد (كأن تُفتح الصفحة لحظة نشر نسخة جديدة): نعيد المحاولة مرة واحدة
+      addEventListener('error', function (e) { try { if (e.target && e.target.tagName === 'SCRIPT' && !sessionStorage.getItem('mayar3:again')) { sessionStorage.setItem('mayar3:again', '1'); setTimeout(function () { location.reload(); }, 2500); } } catch (x) { /* لا يضر */ } }, true);
+    </script>
   </head>
   <body>
     <div id="root"></div>

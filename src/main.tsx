@@ -24,14 +24,27 @@ class Guard extends Component<{ children: ReactNode }, { bad: string }> {
   }
 }
 
-// نسخة جديدة نُشرت: تظهر من أول زيارة، لا من الثانية. ولا نقطع طالبًا وهو يصوّر أو يكتب.
-if (navigator.serviceWorker?.controller) {
-  const opened = Date.now(), refresh = () => { store.flush(); location.reload(); };
-  const busy = () => /^#\/(p|self|e|add)\//.test(location.hash);
-  let waiting = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (Date.now() - opened < 10000 && !busy()) refresh(); else waiting = true; });
-  document.addEventListener('visibilitychange', () => { if (waiting && document.visibilityState === 'visible' && !busy()) refresh(); });
+// الصفحة تأتي من الشبكة أولًا (public/sw.js)، فكل زيارة تفتح آخر نسخة. ولا نقطع طالبًا وهو يصوّر أو يكتب.
+const busy = (): boolean => /^#\/(p|self|e|add)\//.test(location.hash);
+const sw = navigator.serviceWorker;
+if (sw) {
+  const first = !sw.controller, begin = () => void sw.register('/sw.js').then(() => sw.ready).then((r) => { if (first) r.active?.postMessage({ mayar: 'keep' }); }).catch(() => undefined);
+  sw.addEventListener('message', (e: MessageEvent<{ mayar?: string } | null>) => { if (e.data?.mayar === 'hello') e.ports[0]?.postMessage('ok'); });
+  sw.startMessages?.();
+  if (document.readyState === 'complete') begin(); else window.addEventListener('load', begin);
 }
+/** صفحة بقيت مفتوحة وقتًا طويلًا: هل نُشرت بعدها نسخة أحدث؟ */
+async function outdated(): Promise<boolean> {
+  const me = document.querySelector('script[type="module"][src]')?.getAttribute('src'), r = me ? await fetch('/', { cache: 'no-store' }) : null, html = r?.ok ? await r.text() : '';
+  return !!me && html.includes('id="root"') && !html.includes(me);
+}
+let looked = Date.now();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || Date.now() - looked < 30 * 60000 || busy()) return;
+  looked = Date.now();
+  void outdated().then((old) => { if (old && !busy()) { store.flush(); location.reload(); } }).catch(() => undefined);
+});
+try { sessionStorage.removeItem('mayar3:again'); } catch { /* لا يضر */ }
 
 store.open(store.lastOwner() ?? 'guest');
 createRoot(document.getElementById('root')!).render(<Guard><App /></Guard>);
