@@ -3,7 +3,8 @@ import { useApp } from '../app-context';
 import { GRADES, SUBJECTS } from '../data/papers';
 import { loadBackup, saveBackup } from '../lib/backup';
 import { paperName } from '../lib/compose';
-import { insideApp, whatsapp } from '../lib/env';
+import { insideApp } from '../lib/env';
+import { SUPPORT } from '../lib/shop';
 import { revive } from '../lib/merge';
 import { countedPapers, newId, papersOf } from '../lib/model';
 import { store } from '../lib/store';
@@ -13,7 +14,7 @@ import { TRACKS, setWho } from './File';
 import { LeaveApp } from './Start';
 
 export function Me() {
-  const { box, user, active, admin, pay, busy, signIn, signOut } = useApp(), { saved } = useStore(), { phase, full } = useSync();
+  const { box, user, active, admin, busy, signIn, signOut } = useApp(), { saved } = useStore(), { phase, full } = useSync();
   const file = useRef<HTMLInputElement>(null), [out, setOut] = useState(false), app = insideApp(), n = papersOf(box).length, inside = box.who.track === 'in_service';
   const [mine, count, things] = inside ? ['أدلتك', proofsWord, 'أدلة'] as const : ['أوراقك', papersWord, 'أوراق'] as const;
   const restore = async (f?: File) => { if (!f) return; const k = await loadBackup(f); toast(k < 0 ? 'هذا الملف ليس نسخة من معيار.' : k === 0 ? 'كل ما في النسخة موجود عندك.' : `${inside ? 'رجع' : 'رجعت'} ${count(k)}.`); if (file.current) file.current.value = ''; };
@@ -29,7 +30,7 @@ export function Me() {
             <p className="soft"><span className="ltr">{user.email}</span></p>
             {phase === 'offline' ? <p className="gap">{mine} سليمة على هذا الهاتف، وسنرفعها وحدها.</p> : null}
             {phase === 'full' ? <p className="gap">الحساب المجاني يتسع {inside ? 'لثلاثة أدلة' : 'لثلاث أوراق'}. بقي على الهاتف {count(full)}. فعّل النسخة الكاملة لتُحفظ كلها، أو نزّل نسخة من الأسفل.</p> : null}
-            {phase === 'refused' ? <p className="warn gap">{mine} سليمة على هذا الهاتف، لكنها لا تصل إلى حسابك. نزّل نسخة من الأسفل، وأخبرنا على واتساب.</p> : null}
+            {phase === 'refused' ? <p className="warn gap">{mine} سليمة على هذا الهاتف، لكنها لا تصل إلى حسابك. نزّل نسخة من الأسفل، ثم راسلنا.</p> : null}
             {phase === 'offline' || phase === 'refused' ? <button type="button" className="btn line gap" onClick={() => sync.now()}>حاول الآن</button> : null}
             {inside ? null : <p className="note gap">الصور تبقى على الهاتف الذي صوّرتها منه، وتدخل في ملف Word وفي النسخة التي تنزّلها.</p>}
             {out ? <div className="yes gap"><p>تختفي {mine} من هذه الشاشة، وترجع عندما تدخل بالحساب نفسه.{phase !== 'ok' ? ' ما لم يُرفع بعد يبقى محفوظًا على هذا الهاتف.' : ''}</p><div className="pair gap"><button type="button" className="btn main" onClick={() => void signOut()}>اخرج</button><button type="button" className="btn line" onClick={() => setOut(false)}>ابقَ</button></div></div>
@@ -71,9 +72,9 @@ export function Me() {
         </details></section>
       ) : null}
 
-      <a className="btn plain gap" href={whatsapp(pay.whatsappNumber, 'السلام عليكم، عندي سؤال عن معيار.')} target="_blank" rel="noreferrer">اسألنا على واتساب</a>
-      {admin ? <a className="btn plain" href="#/admin">أكواد التفعيل والسعر</a> : null}
-      <p className="foot-note">معيار أداة مستقلة، وليس موقعًا رسميًا لأي جامعة.<br />{mine} لا تظهر لأي مستخدم آخر، ولا نطلب رقم هاتفك ولا كلمة مرورك.<br />الإصدار 4.3</p>
+      <a className="btn plain gap" href={SUPPORT} target="_blank" rel="noreferrer">راسلنا</a>
+      {admin ? <a className="btn plain" href="#/admin">البيع وأكواد التفعيل</a> : null}
+      <p className="foot-note">معيار أداة مستقلة، وليس موقعًا رسميًا لأي جامعة.<br />{mine} لا تظهر لأي مستخدم آخر، ولا نطلب رقم هاتفك ولا كلمة مرورك.<br />الإصدار 4.4</p>
     </main>
   );
 }

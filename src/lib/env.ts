@@ -25,8 +25,6 @@ export const HOME_HOST = 'mayar-25v.pages.dev';
 /** رابط التجربة المنفصل عن الموقع الأصلي. */
 export const isTrial = (): boolean => location.hostname.endsWith(`.${HOME_HOST}`);
 
-export const whatsapp = (number: string, text: string): string => `https://wa.me/${number.replace(/\D/g, '') || '962780821419'}?text=${encodeURIComponent(text)}`;
-
 /** عنوان منسوخ من شريط المتصفح داخل OneDrive، لا من زر «نسخ الرابط»: home صفحة الملفات، bar ملف أو مجلد قد لا يفتح إلا عند صاحبه. */
 function onedrivePage(u: URL): 'home' | 'bar' | '' {
   const h = u.hostname.replace(/^www\./, ''), has = ['id', 'resid', 'redeem', 'authkey', 'share'].some((k) => u.searchParams.has(k));

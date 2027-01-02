@@ -2,14 +2,14 @@ import { initializeApp } from 'firebase/app';
 import { GoogleAuthProvider, User, getAuth, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   QueryDocumentSnapshot, collection, deleteDoc, doc, documentId, getCountFromServer, getDoc, getDocFromServer, getDocs, getDocsFromServer,
-  initializeFirestore, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, startAfter, where, writeBatch,
+  initializeFirestore, limit, onSnapshot, orderBy, query, serverTimestamp, startAfter, where, writeBatch,
 } from 'firebase/firestore';
 import defaultFirebaseConfig from '../../firebase-applet-config.json';
 import { KIND } from '../data/papers';
 import { CloudSide, Plan } from './merge';
 import { Box, Paper, Who, codesOf } from './model';
 import {
-  DEFAULT_PAYMENT_CONFIG, LICENSE_PLAN_LIFETIME, LicenseStatus, PaymentConfig, isValidActivationCodeFormat, normalizeActivationCode, sanitizePaymentConfig,
+  LICENSE_PLAN_LIFETIME, LicenseStatus, isValidActivationCodeFormat, normalizeActivationCode,
 } from './licensing';
 import { Level, MASTERY, SelfMarks, keyOf, oldMarks } from './self';
 import { Row, fromRow, toRow } from './wire';
@@ -46,6 +46,8 @@ export type { User };
 const codeOf = (e: unknown): string => (e as { code?: string } | null)?.code ?? '';
 const fail = (e: unknown): Error => Object.assign(new Error(codeOf(e) || String((e as Error)?.message ?? e)), { code: codeOf(e) });
 
+/** هوية موقعة لصاحب المنصة، يتحقق منها خادم البيع. */
+export const ownerToken = async (): Promise<string> => (await auth.currentUser?.getIdToken()) ?? '';
 export const watchUser = (cb: (user: User | null) => void): (() => void) => onAuthStateChanged(auth, cb);
 export const signIn = async (): Promise<User> => (await signInWithPopup(auth, googleProvider)).user;
 export const signOutUser = (): Promise<void> => signOut(auth);
@@ -330,29 +332,6 @@ export async function redeemActivationCode(
   }
 }
 
-export async function getPaymentConfig(): Promise<PaymentConfig> {
-  try {
-    const snap = await getDoc(doc(db, 'appConfig', 'payment'));
-    if (!snap.exists()) return DEFAULT_PAYMENT_CONFIG;
-    return sanitizePaymentConfig(snap.data() as Partial<PaymentConfig>);
-  } catch {
-    return DEFAULT_PAYMENT_CONFIG;
-  }
-}
-
-export async function savePaymentConfig(config: PaymentConfig): Promise<PaymentConfig> {
-  const clean = sanitizePaymentConfig(config);
-  try {
-    await setDoc(doc(db, 'appConfig', 'payment'), {
-      ...clean,
-      updatedAt: serverTimestamp(),
-    });
-    return clean;
-  } catch (error) {
-    throw fail(error);
-  }
-}
-
 export async function createActivationCodesBatch(
   adminUid: string,
   codes: string[],
@@ -386,7 +365,7 @@ export async function listActivationCodes(): Promise<ActivationCodeRecord[]> {
     const q = query(
       collection(db, 'activationCodes'),
       where('plan', '==', LICENSE_PLAN_LIFETIME),
-      limit(200)
+      limit(1000)
     );
     const snap = await getDocs(q);
     const items: ActivationCodeRecord[] = snap.docs.map((d) => {

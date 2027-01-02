@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Ctx, Person } from './app-context';
 import { KindId } from './data/papers';
-import { insideApp, isTrial, whatsapp } from './lib/env';
+import { insideApp, isTrial } from './lib/env';
 import { paperName } from './lib/compose';
-import { DEFAULT_PAYMENT_CONFIG, FREE_PAPERS, isAdminEmail, loadOfflineLicenseCache, saveOfflineLicenseCache } from './lib/licensing';
+import { FREE_PAPERS, isAdminEmail, loadOfflineLicenseCache, saveOfflineLicenseCache } from './lib/licensing';
 import { countedPapers, hasContent, papersOf } from './lib/model';
 import { OLD_KEYS } from './lib/oldversion';
 import { tidyPhotos } from './lib/photos';
+import { SUPPORT } from './lib/shop';
 import { store } from './lib/store';
 import { sync } from './lib/sync';
 import { Activate } from './screens/Activate';
@@ -25,14 +26,14 @@ import { Toast, papersWord, proofsWord, toast, useRoute, useStore } from './ui';
 type Fb = typeof import('./lib/firebase');
 const SIGN_IN: [RegExp, string][] = [
   [/popup-closed|cancelled-popup/, 'أُغلقت نافذة الدخول قبل أن تكتمل.'], [/popup-blocked/, 'المتصفح منع نافذة الدخول. اسمح بالنوافذ المنبثقة لهذا الموقع، ثم حاول.'],
-  [/unauthorized-domain/, 'الدخول غير مفعّل على هذا الرابط بعد. أخبرنا على واتساب.'], [/network/, 'تعذر الاتصال. تأكد من الإنترنت وحاول مرة ثانية.'],
+  [/unauthorized-domain/, 'الدخول غير مفعّل على هذا الرابط بعد. أخبرنا من «راسلنا».'], [/network/, 'تعذر الاتصال. تأكد من الإنترنت وحاول مرة ثانية.'],
 ];
 const saidNo = (): string => { try { return sessionStorage.getItem('mayar3:no') ?? ''; } catch { return ''; } };
 const hasOld = (): boolean => { try { return !localStorage.getItem('mayar3:old') && !!localStorage.getItem(OLD_KEYS.main); } catch { return false; } };
 
 export default function App() {
   const { box, owner, damage } = useStore(), route = useRoute();
-  const [user, setUser] = useState<Person | null>(null), [known, setKnown] = useState(false), [active, setActive] = useState(false), [pay, setPay] = useState(DEFAULT_PAYMENT_CONFIG), [busy, setBusy] = useState(false), [claim, setClaim] = useState(false);
+  const [user, setUser] = useState<Person | null>(null), [known, setKnown] = useState(false), [active, setActive] = useState(false), [busy, setBusy] = useState(false), [claim, setClaim] = useState(false);
   const fb = useRef<Fb | null>(null), admin = isAdminEmail(user?.email);
 
   useEffect(() => {
@@ -62,14 +63,13 @@ export default function App() {
       if (!live) return;
       fb.current = m;
       offUser = m.watchUser((u) => { clearTimeout(slow); enter(u && { uid: u.uid, email: u.email, displayName: u.displayName }); });
-      void m.getPaymentConfig().then((p) => { if (live) setPay(p); });
     }).catch(() => undefined);
     const tidy = window.setTimeout(() => void tidyPhotos(store.photoIds()).catch(() => undefined), 15000);
     return () => { live = false; clearTimeout(slow); clearTimeout(tidy); offUser(); offLicense(); window.removeEventListener('storage', store.onStorage); window.removeEventListener('pagehide', flush); document.removeEventListener('visibilitychange', hide); };
   }, []);
 
   useEffect(() => { if (user && owner === `u:${user.uid}`) sync.start(user.uid, active || admin); }, [user, owner, active, admin]);
-  useEffect(() => { if (damage) toast(damage === 'restored' ? 'وجدنا ملفك تالفًا، فأرجعنا آخر نسخة محفوظة منه.' : 'وجدنا ملفك تالفًا. أخبرنا على واتساب قبل أن تبدأ من جديد.'); }, [damage]);
+  useEffect(() => { if (damage) toast(damage === 'restored' ? 'وجدنا ملفك تالفًا، فأرجعنا آخر نسخة محفوظة منه.' : 'وجدنا ملفك تالفًا. راسلنا قبل أن تبدأ من جديد.'); }, [damage]);
 
   const signIn = useCallback(async () => {
     if (insideApp() || !fb.current) { toast(fb.current ? 'افتح معيار في متصفح الهاتف أولًا.' : 'تعذر الاتصال. تأكد من الإنترنت وحاول مرة ثانية.'); return false; }
@@ -91,8 +91,8 @@ export default function App() {
       : name === 'add' ? <AddEvidence key={`${a}/${b}`} exp={a} item={b} /> : name === 'e' ? <EvidenceScreen key={a} id={a} /> : name === 'i' ? <ItemScreen key={`${a}/${b}`} exp={a} id={b} /> : name === 'file' ? <FileScreen /> : name === 'old' ? <Old /> : name === 'self' ? <SelfScreen exp={a} step={b} />
         : name === 'new' ? <NewPaper key={a} kind={a as KindId} /> : name === 'p' ? <PaperScreen key={a} id={a} step={b || 'next'} /> : <Home />;
   return (
-    <Ctx.Provider value={{ box, user, active, admin, pay, setPay, busy, signIn, signOut, canStart }}>
-      {isTrial() ? <p className="trial">نسخة تجربة من معيار الجديد. <a href={whatsapp(pay.whatsappNumber, 'جربت معيار الجديد، وهذه ملاحظتي: ')} target="_blank" rel="noreferrer">أخبرنا أين علقت</a></p> : null}
+    <Ctx.Provider value={{ box, user, active, admin, busy, signIn, signOut, canStart }}>
+      {isTrial() ? <p className="trial">نسخة تجربة من معيار الجديد. <a href={SUPPORT} target="_blank" rel="noreferrer">أخبرنا أين علقت</a></p> : null}
       {screen}
       <Toast />
     </Ctx.Provider>

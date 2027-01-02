@@ -8,6 +8,7 @@ import { buildDocx } from '../lib/docx';
 import { insideApp, isIOS, saveFile } from '../lib/env';
 import { Box, Who, papersOf, tick } from '../lib/model';
 import { getPhoto } from '../lib/photos';
+import { PRICE } from '../lib/shop';
 import { collect, portfolioBlocks, statement } from '../lib/portfolio';
 import { isDone, rowsOf, tipFor } from '../lib/progress';
 import { countOf } from '../lib/self';
@@ -27,7 +28,7 @@ export function usePhotosHere(box: Box): { have: Set<string> | undefined; ids: s
 }
 
 export function FileScreen() {
-  const { box, active, admin, pay, user, canStart } = useApp(), w = box.who;
+  const { box, active, admin, user, canStart } = useApp(), w = box.who;
   const [busy, setBusy] = useState(false), [need, setNeed] = useState(false), [done, setDone] = useState(false), name = useRef<HTMLInputElement>(null);
   const { have, ids } = usePhotosHere(box);
   const pf = useMemo(() => collect(box, have), [box, have]), rows = useMemo(() => rowsOf(box), [box]);
@@ -81,7 +82,7 @@ export function FileScreen() {
           {!active && !admin ? (
             <section className="sheet">
               <p>{canStart ? 'أول 3 أوراق مجانية.' : 'استخدمت أوراقك المجانية الثلاث.'} النسخة الكاملة تفتح الأوراق الـ15 كلها، وتدفع ثمنها مرة واحدة.</p>
-              <p className="price gap">{pay.priceText}</p>
+              <p className="price gap">{PRICE}</p>
               <a className="btn line gap" href="#/activate">فعّل النسخة الكاملة</a>
             </section>
           ) : null}

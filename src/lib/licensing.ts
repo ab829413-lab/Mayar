@@ -1,4 +1,4 @@
-// أكواد التفعيل وبيانات الدفع. لم تتغير صيغة الأكواد ولا مكان حفظها عن النسخة السابقة.
+// أكواد التفعيل. لم تتغير صيغة الأكواد ولا مكان حفظها عن النسخة السابقة.
 
 /** عدد الأوراق المجانية قبل التفعيل. */
 export const FREE_PAPERS = 3;
@@ -8,20 +8,6 @@ export const ACTIVATION_CODE_REGEX = /^MYR-[A-Z2-9]{4}-[A-Z2-9]{4}$/;
 
 // Ambiguity-free alphabet (excludes 0, O, 1, I, L) for effortless typing
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-
-export interface PaymentConfig {
-  priceText: string;
-  cliqAlias: string;
-  whatsappNumber: string;
-  note: string;
-}
-
-export const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
-  priceText: '3.5 دينار (5 دولارات)',
-  cliqAlias: '',
-  whatsappNumber: '962780821419',
-  note: 'تدفع مرة واحدة فقط، ويصلك كود يفتح النسخة الكاملة على حسابك دائمًا.',
-};
 
 export interface LicenseStatus {
   active: boolean;
@@ -103,37 +89,6 @@ export function generateActivationCodeBatch(
     guard++;
   }
   return Array.from(unique);
-}
-
-export function sanitizePaymentConfig(raw?: Partial<PaymentConfig> | null): PaymentConfig {
-  const priceText = String(raw?.priceText ?? DEFAULT_PAYMENT_CONFIG.priceText)
-    .trim()
-    .slice(0, 60);
-  const cliqAlias = String(raw?.cliqAlias ?? '').trim().slice(0, 80);
-  const whatsappNumber = String(raw?.whatsappNumber ?? '')
-    .replace(/[^\d]/g, '')
-    .replace(/^00+/, '')
-    .slice(0, 20);
-  const note = String(raw?.note ?? DEFAULT_PAYMENT_CONFIG.note)
-    .trim()
-    .slice(0, 240);
-
-  return {
-    priceText: priceText || DEFAULT_PAYMENT_CONFIG.priceText,
-    cliqAlias,
-    whatsappNumber,
-    note,
-  };
-}
-
-export function buildWhatsAppPaymentUrl(
-  whatsappNumber: string,
-  message: string
-): string | null {
-  const digits = whatsappNumber.replace(/[^\d]/g, '').replace(/^00+/, '');
-  if (digits.length < 8 || digits.length > 20) return null;
-  const encoded = encodeURIComponent(message);
-  return `https://wa.me/${digits}?text=${encoded}`;
 }
 
 export function saveOfflineLicenseCache(

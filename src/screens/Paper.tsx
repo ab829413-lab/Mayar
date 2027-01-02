@@ -4,7 +4,8 @@ import { CHANGES, GRADES, KIND, KindId, Option, PaperKind, Question, topicExampl
 import { formOf } from '../data/forms';
 import { autoText, textFor, togglePick } from '../lib/compose';
 import { buildDocx } from '../lib/docx';
-import { linkProblem, needsSharing, saveFile, whatsapp } from '../lib/env';
+import { linkProblem, needsSharing, saveFile } from '../lib/env';
+import { SUPPORT } from '../lib/shop';
 import { removePaper, revive } from '../lib/merge';
 import { Answer, Paper, hasContent, isAnswered, newId, newPaper, tick } from '../lib/model';
 import { addPhoto, getPhoto, shrink } from '../lib/photos';
@@ -65,10 +66,7 @@ export function PaperScreen({ id, step }: { id: string; step: string }) {
   );
 }
 
-const Stuck = ({ where }: { where: string }) => {
-  const { pay } = useApp();
-  return <p className="foot-note"><a href={whatsapp(pay.whatsappNumber, `مرحبًا، علقت في معيار عند: ${where}`)} target="_blank" rel="noreferrer">غير واضح؟ اسألنا على واتساب</a></p>;
-};
+const Stuck = () => <p className="foot-note"><a href={SUPPORT} target="_blank" rel="noreferrer">غير واضح؟ راسلنا</a></p>;
 
 export function Shots({ ids, onRemove, onReplace }: { ids: string[]; onRemove: (id: string) => void; onReplace: (old: string, now: string) => void }) {
   const [urls, setUrls] = useState<Record<string, string>>({}), [hide, setHide] = useState('');
@@ -159,7 +157,7 @@ function PaperStep({ p, kind, next }: { p: Paper; kind: PaperKind; next: () => v
       </div>
       {link ? <LinkField value={p.link} onChange={(v) => edit(p.id, (q) => ({ ...q, link: v }), true)} /> : null}
       <p className="note gap-2">صوّر دون أسماء الطلاب أو وجوههم. وإن ظهر اسم فغطِّه بإصبعك من زر «غطِّ اسمًا».</p>
-      <Stuck where={`${kind.name}، خطوة التصوير`} />
+      <Stuck />
       <div className="bar"><div>{has ? <button type="button" className="btn main" onClick={next}>التالي</button> : <button type="button" className="btn line" onClick={next}>سأضيفها لاحقًا، أكمل</button>}</div></div>
     </>
   );
@@ -172,7 +170,7 @@ function TopicStep({ p, kind, next }: { p: Paper; kind: PaperKind; next: () => v
       <h1 className="ask"><label htmlFor="topic"><span className="mark">{kind.topicAsk}</span></label></h1>
       <div className="gap"><input id="topic" className="in" value={p.topic} maxLength={120} placeholder={`مثال: ${topicExample(kind.id, box.who.subject)}`} autoComplete="off" enterKeyHint="next" onChange={(e) => edit(p.id, (q) => ({ ...q, topic: e.target.value }), true)} /></div>
       {kind.group === 'prep' || kind.group === 'class' ? <div className="gap-2"><Field label="لأي صف؟"><Pick value={p.grade} onChange={(v) => edit(p.id, (q) => ({ ...q, grade: v }))} options={GRADES} empty="اختر" /></Field></div> : null}
-      <Stuck where={`${kind.name}، ${kind.topicAsk}`} />
+      <Stuck />
       <div className="bar"><div><button type="submit" className="btn main">التالي</button></div></div>
     </form>
   );
@@ -194,7 +192,7 @@ function QuestionStep({ p, q, kind, next }: { p: Paper; q: Question; kind: Paper
       {own ? <div className="gap"><Field label="بكلماتك" hint="(سطر واحد يكفي)"><textarea className="in" rows={2} maxLength={200} value={a.own ?? ''} onChange={(e) => { setNeed(false); answer(p.id, q.code, (x) => ({ ...x, own: e.target.value, no: undefined, text: undefined }), true); }} /></Field></div>
         : <button type="button" className="linkish gap" onClick={() => setOwn(true)}>أضف شيئًا بكلماتك</button>}
       {need ? <p className="warn gap" role="alert">اختر إجابة، أو اضغط «لا شيء من هذا».</p> : null}
-      <Stuck where={`${kind.name}، سؤال: ${q.ask}`} />
+      <Stuck />
       <div className="bar"><div>
         <button type="button" className="btn main" onClick={() => (isAnswered(a) ? next() : setNeed(true))}>التالي</button>
         {!isAnswered(a) ? <button type="button" className="btn plain" style={{ marginTop: 2 }} onClick={() => { answer(p.id, q.code, () => ({ p: [], no: true })); next(); }}>لا شيء من هذا</button> : null}

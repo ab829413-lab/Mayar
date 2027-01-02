@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import './index.css';
 import { saveBackup } from './lib/backup';
-import { whatsapp } from './lib/env';
+import { SUPPORT } from './lib/shop';
 import { store } from './lib/store';
 
 class Guard extends Component<{ children: ReactNode }, { bad: string }> {
@@ -18,7 +18,7 @@ class Guard extends Component<{ children: ReactNode }, { bad: string }> {
         <p className="gap">أوراقك محفوظة على هاتفك. أعد فتح الصفحة، وإن تكرر ذلك فأخبرنا.</p>
         <button type="button" className="btn main gap-2" onClick={() => { location.hash = '/'; location.reload(); }}>أعد فتح الصفحة</button>
         <button type="button" className="btn line" onClick={() => void saveBackup(store.box)}>نزّل نسخة من أوراقي</button>
-        <a className="btn plain" href={whatsapp('', `توقف معيار عندي. الرسالة: ${this.state.bad.slice(0, 200)}`)}>أخبرنا على واتساب</a>
+        <a className="btn plain" href={SUPPORT} target="_blank" rel="noreferrer">راسلنا</a>
       </main>
     );
   }

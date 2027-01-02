@@ -4,7 +4,8 @@ import { ITEMS } from '../data/items';
 import { EXPS } from '../data/self';
 import { paperName } from '../lib/compose';
 import { buildDocx } from '../lib/docx';
-import { insideApp, isIOS, isOneDrive, saveFile, whatsapp } from '../lib/env';
+import { insideApp, isIOS, isOneDrive, saveFile } from '../lib/env';
+import { PRICE, SUPPORT } from '../lib/shop';
 import { evidenceBlocks } from '../lib/evidencedoc';
 import { foldersZip } from '../lib/folders';
 import { Filled, plain } from '../lib/formfill';
@@ -42,7 +43,7 @@ const WHY: Record<Refusal, string> = {
 };
 
 export function FormScreen() {
-  const { box, active, admin, pay, user, canStart } = useApp(), { form, ready, put } = useForm(), w = box.who, exps = expsFor(box), app = insideApp();
+  const { box, active, admin, user, canStart } = useApp(), { form, ready, put } = useForm(), w = box.who, exps = expsFor(box), app = insideApp();
   const pick = useRef<HTMLInputElement>(null), name = useRef<HTMLInputElement>(null), [bad, setBad] = useState<Refusal | ''>(''), [busy, setBusy] = useState(false), [done, setDone] = useState<Filled | null>(null), [need, setNeed] = useState(false), [ask] = useState(!w.name.trim());
   const any = papersOf(box).some(hasContent), used = exps.filter((e) => evidencesOf(box, e).length), lists = useMemo(() => Object.fromEntries(exps.map((e) => [e, byItem(box, e)])), [box]);
 
@@ -55,7 +56,7 @@ export function FormScreen() {
   const fill = async () => {
     if (!form || !named()) return;
     setBusy(true);
-    try { const { blob, info } = await fillFile(form, store.box); saveFile(blob, `${form.file.name.replace(/\.docx$/i, '')} - معبّأ.docx`); setDone(info); } catch { toast('تعذر ملء الملف. ارفع النموذج من جديد، أو أرسله لنا على واتساب.'); } finally { setBusy(false); }
+    try { const { blob, info } = await fillFile(form, store.box); saveFile(blob, `${form.file.name.replace(/\.docx$/i, '')} - معبّأ.docx`); setDone(info); } catch { toast('تعذر ملء الملف. ارفع النموذج من جديد، أو راسلنا.'); } finally { setBusy(false); }
   };
   const table = () => { if (named()) saveFile(buildDocx(evidenceBlocks(store.box), { title: 'جدول الأدلة', author: w.name.trim(), header: `جدول الأدلة، ${w.name.trim()}`, landscape: true }), `جدول الأدلة - ${w.name.trim()}.docx`); };
   const nameField = <div className="gap"><Field label="اسمك"><input ref={name} className="in" value={w.name} maxLength={120} autoComplete="name" onChange={(e) => { setNeed(false); setWho({ name: e.target.value }, true); }} /></Field>{need ? <p className="warn gap" role="alert">اكتب اسمك أولًا، لأنه يظهر في الملف.</p> : null}</div>;
@@ -81,7 +82,7 @@ export function FormScreen() {
       {bad ? (
         <section className="warn gap" role="alert">
           <p>{WHY[bad]}</p>
-          {bad === 'rows' ? <><a className="btn line gap" href={whatsapp(pay.whatsappNumber, 'السلام عليكم، لم يتعرف معيار على نموذجي. سأرفق النموذج الفارغ.')} target="_blank" rel="noreferrer">أرسل لنا نموذجك الفارغ لنضيفه</a>{any ? <button type="button" className="btn line" style={{ marginTop: 10 }} onClick={table}>نزّل أدلتك في جدول</button> : null}</> : null}
+          {bad === 'rows' ? <><a className="btn line gap" href={SUPPORT} target="_blank" rel="noreferrer">راسلنا لنضيف نموذجك</a>{any ? <button type="button" className="btn line" style={{ marginTop: 10 }} onClick={table}>نزّل أدلتك في جدول</button> : null}</> : null}
         </section>
       ) : null}
 
@@ -121,7 +122,7 @@ export function FormScreen() {
       {any && !active && !admin ? (
         <section className="sheet">
           <p>{canStart ? 'أول 3 أدلة مجانية.' : 'استخدمت أدلتك المجانية الثلاثة.'} النسخة الكاملة بلا عدد محدود، للخبرتين، وتدفع ثمنها مرة واحدة.</p>
-          <p className="price gap">{pay.priceText}</p>
+          <p className="price gap">{PRICE}</p>
           <a className="btn line gap" href="#/activate">فعّل النسخة الكاملة</a>
         </section>
       ) : null}
