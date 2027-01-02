@@ -9,7 +9,7 @@ import type { Box, Paper } from './model';
 import { levelOf } from './self';
 
 const SIZE = 21;
-const line = (p: Paper): Para => { const t: Run = { t: paperName(p, true), size: SIZE }, url = linkProblem(p.link) ? '' : p.link.trim(); return { p: url ? { ...t, url } : t, after: 60 }; };
+const line = (p: Paper): Para[] => { const t: Run = { t: paperName(p, true), size: SIZE }, url = linkProblem(p.link) ? '' : p.link.trim(); return [{ p: url ? { ...t, url } : t, after: p.note?.trim() ? 0 : 60 }, ...(p.note?.trim() ? [{ p: { t: p.note.trim(), size: 19, color: '5B7069' }, after: 60 } as Para] : [])]; };
 
 /** جدول بالأدلة وروابطها، لمن لم نتعرف على نموذجه أو لا نموذج عنده. */
 export function evidenceBlocks(box: Box): Block[] {
@@ -23,7 +23,7 @@ export function evidenceBlocks(box: Box): Block[] {
       cols: [24, ...exps.map(() => 76 / exps.length)], head: true, split: true,
       table: [['البند', ...exps.map((e) => EXPS[e - 1].name)], ...ITEMS.filter((x) => x.id[0] === String(s.id)).map((x) => [
         { c: [{ p: { t: x.name, size: SIZE, b: true }, after: 0 }, { p: { t: [...x.codes].sort().join('، '), size: 18, color: '5B7069' }, after: 0 }] },
-        ...exps.map((e, i) => { const v = levelOf(box.self, e, x.id), list = (lists[i][x.id] ?? []).map(line); return { c: [...list, ...(v ? [{ p: { t: `المستوى: ${LEVEL_NAMES.b[v - 1]}`, size: 18, color: '5B7069' }, after: 0 } as Para] : []), ...(list.length || v ? [] : [{ p: '' } as Para])] }; }),
+        ...exps.map((e, i) => { const v = levelOf(box.self, e, x.id), list = (lists[i][x.id] ?? []).flatMap(line); return { c: [...list, ...(v ? [{ p: { t: `المستوى: ${LEVEL_NAMES.b[v - 1]}`, size: 18, color: '5B7069' }, after: 0 } as Para] : []), ...(list.length || v ? [] : [{ p: '' } as Para])] }; }),
       ])],
     });
   }

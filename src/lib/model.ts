@@ -45,6 +45,8 @@ export interface Paper {
   name?: string;
   /** الخبرة التي ينتمي إليها الدليل. غيابها يعني الأولى. */
   exp?: Exp;
+  /** أثناء الخدمة: سطر يحدد أين يظهر البند داخل الدليل. يُكتب تحت الدليل في النموذج. */
+  note?: string;
   /** أثناء الخدمة: البنود التي قال المعلم إن الدليل يثبتها. غيابها يعني ما تدل عليه إجاباته. */
   rows?: string[];
 }
@@ -82,6 +84,7 @@ export interface Box {
 }
 
 export const OLDER_LIMIT = 40;
+export const NOTE_LIMIT = 240;
 
 export const emptyWho = (): Who => ({
   name: '', subject: '', grade: '', uni: '', number: '', school: '', supervisor: '', year: '', track: '', at: 0,
@@ -113,7 +116,7 @@ export const isAnswered = (a?: Answer): boolean => !!a && !a.no && (a.p.length >
 const HEADS = new Set(EV_TYPES.map((t) => t.head));
 /** هل في الورقة شيء يستحق الحفظ؟ اسم النوع وحده لا يكفي حتى يضغط صاحبه «أضفه». */
 export const hasContent = (p: Paper): boolean =>
-  p.kind === 'old' || (!!p.name?.trim() && (p.done || !HEADS.has(p.name.trim()))) || (!!p.rows?.length && p.done) || !!p.topic.trim() || !!p.link.trim() || p.photos.length > 0 || Object.values(p.a).some((x) => x.no || isAnswered(x));
+  p.kind === 'old' || (!!p.name?.trim() && (p.done || !HEADS.has(p.name.trim()))) || (!!p.rows?.length && p.done) || !!p.topic.trim() || !!p.note?.trim() || !!p.link.trim() || p.photos.length > 0 || Object.values(p.a).some((x) => x.no || isAnswered(x));
 
 export const expOf = (p: Paper): Exp => (p.kind === 'old' ? ((p.old && p.old.exp >= 1 && p.old.exp <= 3 ? p.old.exp : 1) as Exp) : p.exp ?? 1);
 

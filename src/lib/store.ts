@@ -29,7 +29,7 @@ export function readBox(raw: unknown): Box | null {
     if (isObj(p.a)) for (const [c, x] of Object.entries(p.a)) if (isObj(x)) a[c] = { ...(x as object), p: Array.isArray(x.p) ? x.p.filter((k): k is string => typeof k === 'string') : [] };
     const rows = Array.isArray(p.rows) ? p.rows.filter((x): x is string => typeof x === 'string' && !!ITEM[x]) : undefined;
     return {
-      ...(p as unknown as Paper), name: text(p.name) || undefined, exp: p.exp === 2 || p.exp === 3 ? p.exp : undefined, rows, topic: text(p.topic), grade: text(p.grade), date: text(p.date), link: text(p.link), a,
+      ...(p as unknown as Paper), name: text(p.name) || undefined, note: text(p.note) || undefined, exp: p.exp === 2 || p.exp === 3 ? p.exp : undefined, rows, topic: text(p.topic), grade: text(p.grade), date: text(p.date), link: text(p.link), a,
       photos: Array.isArray(p.photos) ? p.photos.filter((x): x is string => typeof x === 'string') : [], change: Array.isArray(p.change) ? p.change.filter((x): x is string => typeof x === 'string') : [],
       done: p.done === true, made: Number(p.made) || 1, at: Number(p.at) || 1,
     };

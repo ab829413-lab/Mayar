@@ -4,13 +4,15 @@ import { ITEMS } from '../data/items';
 import { EXPS } from '../data/self';
 import { paperName } from '../lib/compose';
 import { buildDocx } from '../lib/docx';
-import { insideApp, isIOS, saveFile, whatsapp } from '../lib/env';
+import { insideApp, isIOS, isOneDrive, saveFile, whatsapp } from '../lib/env';
 import { evidenceBlocks } from '../lib/evidencedoc';
+import { foldersZip } from '../lib/folders';
 import type { Filled } from '../lib/formfill';
 import { FormError, Opened, Refusal, fillFile, keepForm, openForm, storedForm } from '../lib/formfile';
 import { byItem, evidencesOf, expsFor, linkFlaw, sessionText } from '../lib/items';
 import { driveId, opensForAll } from '../lib/linkcheck';
 import { Paper, hasContent, papersOf } from '../lib/model';
+import { getPhoto } from '../lib/photos';
 import { Exp, levelOf } from '../lib/self';
 import { store } from '../lib/store';
 import { Field, Icon, Tick, go, itemsWord, proofsWord, toast, useStore } from '../ui';
@@ -18,6 +20,7 @@ import { setWho } from './File';
 import { LeaveApp } from './Start';
 import { ExpSwitch, TeacherTabs, expNow, keepExp } from './Teacher';
 
+const inItems = (n: number): string => (n === 2 ? 'بندين' : itemsWord(n));
 let cache: Opened | null = null;
 /** النموذج الذي رفعه صاحبه من قبل، إن وُجد على هذا الجهاز. */
 export function useForm(): { form: Opened | null; says: Opened['says'] | undefined; ready: boolean; put: (o: Opened) => void } {
@@ -89,8 +92,8 @@ export function FormScreen() {
               const k = Object.keys(lists[e]).length, n = evidencesOf(box, e).length, lv = ITEMS.filter((x) => levelOf(box.self, e, x.id)).length;
               return (
                 <li key={e}><b style={{ fontWeight: 600 }}>{EXPS[e - 1].name}</b>
-                  <p>{n ? `${proofsWord(n)} في ${itemsWord(k)}` : 'لا أدلة بعد'}</p>
-                  <p className="soft">{lv === ITEMS.length ? 'اخترت مستواك في كل البنود.' : lv ? `اخترت مستواك في ${itemsWord(lv)}.` : 'لم تختر مستواك بعد.'} <a href={`#/self/${e}`}>{lv ? 'غيّره' : 'اختره في 10 أسئلة'}</a></p>
+                  <p>{n ? `${proofsWord(n)} في ${inItems(k)}` : 'لا أدلة بعد'}</p>
+                  <p className="soft">{lv === ITEMS.length ? 'اخترت مستواك في كل البنود.' : lv ? `اخترت مستواك في ${inItems(lv)}.` : 'لم تختر مستواك بعد.'} <a href={`#/self/${e}`}>{lv ? 'غيّره' : 'اختره في 10 أسئلة'}</a></p>
                 </li>
               );
             })}
@@ -108,6 +111,7 @@ export function FormScreen() {
         </section>
       ) : null}
 
+      {any && !app ? <Folders /> : null}
       {any ? <Before lists={lists} used={used} /> : null}
       {any ? <Session /> : null}
       {any ? <section className="sheet"><details><summary>أدلتك في جدول مستقل <span className="chev"><Icon n="chev" size={20} /></span></summary><p className="gap">ملف Word فيه كل بند وأدلته وروابطها، لمن يريد نقلها إلى مكان آخر.</p>{ask && !form ? nameField : null}<button type="button" className="btn line gap" onClick={table}>نزّل الجدول</button></details></section> : null}
@@ -123,10 +127,32 @@ export function FormScreen() {
   );
 }
 
+/** المجلدات التي يطلبها التسليم على OneDrive، جاهزة للسحب مرة واحدة. */
+function Folders() {
+  const [busy, setBusy] = useState(false), [files, setFiles] = useState(-1);
+  const make = async () => {
+    setBusy(true);
+    try { const r = await foldersZip(store.box, getPhoto); saveFile(r.blob, 'أداة التقييم.zip'); setFiles(r.files); } catch { toast('تعذر تجهيز المجلدات. حاول مرة ثانية.'); } finally { setBusy(false); }
+  };
+  return (
+    <section className="sheet"><details>
+      <summary>مجلداتك مرتبة لـ OneDrive <span className="chev"><Icon n="chev" size={20} /></span></summary>
+      <p className="gap">مجلد لكل بند برقمه واسمه، وفيه ملفات الصور التي أضفتها، ومعها فهرس بأدلتك وروابطها.</p>
+      <ol className="three">
+        <li><b className="num">1</b><span>نزّل الملف المضغوط، وافتحه على حاسوب.</span></li>
+        <li><b className="num">2</b><span>اسحب مجلد «أداة التقييم» إلى OneDrive.</span></li>
+        <li><b className="num">3</b><span>ضع بقية ملفاتك في مجلداتها، وانسخ رابط كل ملف إلى دليله هنا.</span></li>
+      </ol>
+      <button type="button" className="btn line gap" disabled={busy} onClick={() => void make()}><Icon n="down" />{busy ? 'نرتّب المجلدات' : 'نزّل المجلدات'}</button>
+      {files >= 0 ? <p className="yes gap" role="status">{isIOS() ? 'نزلت في تطبيق «الملفات».' : 'نزلت في مجلد التنزيلات.'}{files ? '' : ' المجلدات فارغة، لأنك لم تضف صورًا إلى أدلتك هنا.'}</p> : null}
+    </details></section>
+  );
+}
+
 /** ما يسأل عنه المقيّم عادةً: بنود بلا دليل، وروابط لا تفتح. */
 function Before({ lists, used }: { lists: Record<string, Record<string, Paper[]>>; used: Exp[] }) {
   const { box } = useApp(), all = used.flatMap((e) => evidencesOf(box, e)).filter((p) => linkFlaw(p) !== 'bad'), noLink = all.filter((p) => linkFlaw(p) === 'none'), broken = used.flatMap((e) => evidencesOf(box, e)).filter((p) => linkFlaw(p) === 'bad');
-  const drive = all.filter((p) => driveId(p.link)), [state, setState] = useState<'' | 'wait' | 'done'>(''), [unsure, setUnsure] = useState<string[]>([]);
+  const drive = all.filter((p) => driveId(p.link)), one = all.filter((p) => isOneDrive(p.link)), [state, setState] = useState<'' | 'wait' | 'done'>(''), [unsure, setUnsure] = useState<string[]>([]);
   const check = async () => {
     setState('wait');
     const out: string[] = [], queue = [...drive];
@@ -141,6 +167,7 @@ function Before({ lists, used }: { lists: Record<string, Record<string, Paper[]>
         {used.map((e) => { const no = ITEMS.filter((x) => !lists[e][x.id]); return <li key={e}>{no.length ? <><p>{EXPS[e - 1].name}: {itemsWord(no.length)} بلا دليل.</p><button type="button" className="linkish" onClick={() => { keepExp(e); go(`i/${e}/${no[0].id}`); }}>أكمل «{no[0].name}»</button></> : <p>{EXPS[e - 1].name}: لكل بند دليل.</p>}</li>; })}
         {noLink.length ? <li><p>{proofsWord(noLink.length)} بلا رابط:</p>{noLink.map(open)}</li> : null}
         {broken.length ? <li><p>روابط لن تفتح عند المدرّس:</p>{broken.map(open)}</li> : null}
+        {one.length ? <li><p>روابط OneDrive لا نستطيع فحصها. اطلب من زميل أن يفتح واحدًا منها قبل التسليم.</p></li> : null}
         {drive.length ? <li>{state === 'done' ? unsure.length ? <><p>هذه لم نتأكد أنها تفتح عند غيرك. جرّبها من هاتف آخر:</p>{all.filter((p) => unsure.includes(p.id)).map(open)}</> : <p>روابط Drive كلها تفتح لمن وصلته.</p> : <><p>هل تفتح روابط Drive عند المدرّس؟</p><button type="button" className="linkish" disabled={state === 'wait'} onClick={() => void check()}>{state === 'wait' ? 'نفحصها الآن' : 'افحصها كلها'}</button></>}</li> : null}
       </ul>
     </section>

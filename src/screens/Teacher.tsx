@@ -4,17 +4,22 @@ import { EV, EV_GROUPS, EvType, ITEM, ITEMS } from '../data/items';
 import { EXPS, LEVEL_NAMES } from '../data/self';
 import { INDICATOR_MAP, STANDARDS } from '../data/standards';
 import { paperName } from '../lib/compose';
-import { insideApp, linkProblem, needsSharing } from '../lib/env';
+import { fromAddressBar, insideApp, isIOS, isOneDrive, linkProblem, needsSharing, saveFile } from '../lib/env';
+import { fileNameOf, photosOf } from '../lib/folders';
 import { byItem, evidencesOf, expsFor, itemIdsOf, linkFlaw, movedTo, newEvidence, renamed, typeOf } from '../lib/items';
 import { driveId, opensForAll } from '../lib/linkcheck';
 import { removePaper, revive } from '../lib/merge';
-import { Box, Paper, expOf, hasContent, newId, papersOf, tick } from '../lib/model';
+import { Box, NOTE_LIMIT, Paper, expOf, hasContent, newId, papersOf, tick } from '../lib/model';
+import { imagesPdf } from '../lib/pdf';
+import { getPhoto } from '../lib/photos';
 import { Exp, Level, keyOf, levelOf, markOf } from '../lib/self';
 import { selfCloud } from '../lib/selfcloud';
 import { store } from '../lib/store';
+import { roomForNote } from '../lib/wire';
 import { Field, Head, Icon, Tick, go, itemsWord, proofsWord, toast } from '../ui';
 import { useForm } from './Form';
 import { SaveState } from './Home';
+import { Shots, usePhotos } from './Paper';
 import { LeaveApp } from './Start';
 
 // أثناء الخدمة: أدلة على بنود النموذج، لكل خبرة على حدة.
@@ -156,16 +161,50 @@ function LinkBox({ value, onChange }: { value: string; onChange: (v: string) => 
       {problem ? <p className="warn gap" role="alert">{problem}</p> : open === 'yes' ? <p className="yes gap" role="status">الرابط يفتح لكل من وصله.</p>
         : open === 'unsure' ? <p className="note gap">لم نتأكد أنه يفتح عند غيرك. اضبطه في Drive على «أي شخص لديه الرابط»، ثم جرّبه من هاتف آخر.</p>
           : open === 'wait' ? <p className="soft gap">نتأكد أنه يفتح عند غيرك.</p>
+            : fromAddressBar(value) ? <p className="note gap">يبدو أنك نسخت عنوان الصفحة من المتصفح، وقد لا يفتح عند المدرّس. من النقاط الثلاث بجانب الملف اختر «نسخ الرابط»، ثم ألصقه هنا.</p>
+            : isOneDrive(value) ? <p className="note gap">لا نستطيع فحص روابط OneDrive. تأكد من إعدادات الرابط أنه للعرض فقط، ولأي شخص لديه الرابط. وإن لم يظهر لك هذا الخيار، فاختر الأشخاص في مؤسستك.</p>
             : needsSharing(value) ? <p className="note gap">تأكد أن الرابط مضبوط على «أي شخص لديه الرابط»، حتى يفتح عند المدرّس.</p> : null}
       {!value.trim() ? (
         <details className="gap"><summary>كيف أحصل على رابط؟ <span className="chev"><Icon n="chev" size={20} /></span></summary>
           <ol className="three">
-            <li><b className="num">1</b><span>ارفع الملف أو الصورة إلى تطبيق Google Drive.</span></li>
-            <li><b className="num">2</b><span>اضغط النقاط الثلاث بجانبه، ثم «مشاركة»، واختر «أي شخص لديه الرابط».</span></li>
-            <li><b className="num">3</b><span>انسخ الرابط، وارجع إلى هنا، واضغط «ألصق».</span></li>
+            <li><b className="num">1</b><span>ارفع الملف إلى OneDrive من حسابك على منصة الدبلوم.</span></li>
+            <li><b className="num">2</b><span>اضغط النقاط الثلاث بجانبه، ثم «نسخ الرابط». واجعله للعرض فقط، لأي شخص لديه الرابط.</span></li>
+            <li><b className="num">3</b><span>ارجع إلى هنا، واضغط «ألصق».</span></li>
           </ol>
+          <p className="soft gap">إن كان مدرّسك يقبل Google Drive، فالخطوات نفسها، ونفحص لك رابطه.</p>
         </details>
       ) : null}
+    </div>
+  );
+}
+
+const copyText = (t: string, said: string): void => void navigator.clipboard.writeText(t).then(() => toast(said), () => toast('تعذر النسخ. حدّد النص بإصبعك وانسخه.'));
+const WHERE: Partial<Record<EvType['id'], string>> = {
+  video: 'في الدقيقة الثانية يتوقع الطلبة النتيجة قبل التجربة', photos: 'في الصورة الثانية يقيس الطلبة أطوال المقاعد', works: 'في المطوية الأولى رسم الطلبة ما تعلموه', rules: 'القانون الثالث وضعه الطلبة بأنفسهم',
+  digital: 'السؤال الخامس من حياة الطلبة', test: 'الأسئلة 4 إلى 6 تقيس الفهم، والتحليل في الصفحة الثانية', log: 'العمود الأخير فيه ما فعلته مع كل مستوى',
+};
+const MAX_SHOTS = 8;
+
+/** صور على الهاتف تصبح ملف PDF واحدًا باسم مرتب، جاهزًا للرفع. */
+function PhotosPdf({ p }: { p: Paper }) {
+  const ph = usePhotos(p.id, MAX_SHOTS), [busy, setBusy] = useState(false), [done, setDone] = useState(false), n = p.photos.length, app = insideApp();
+  const set = (fn: (ids: string[]) => string[]) => { setDone(false); edit(p.id, (q) => ({ ...q, photos: fn(q.photos) })); };
+  const make = async () => {
+    setBusy(true);
+    try { const q = store.box.papers[p.id], pics = await photosOf(q, getPhoto); if (!pics.length) throw new Error('none'); saveFile(imagesPdf(pics, paperName(q, true)), `${fileNameOf(q)}.pdf`); setDone(true); } catch { toast('تعذر صنع الملف. أضف الصور من جديد.'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="gap" data-testid="photos">
+      {ph.inputs}
+      <p className="soft">نجمعها في ملف PDF واحد باسم مرتب. تبقى الصور على هاتفك، ولا تصل إلينا.</p>
+      <Shots ids={p.photos} onRemove={(x) => set((l) => l.filter((i) => i !== x))} onReplace={(a, b) => set((l) => l.map((i) => (i === a ? b : i)))} />
+      {p.away && !n ? <p className="note gap">صور هذا الدليل على الجهاز الذي أضفتها منه.</p> : null}
+      {ph.bad ? <p className="warn gap" role="alert">{ph.bad}</p> : null}
+      {n < MAX_SHOTS ? <div className="pair gap"><button type="button" className="btn line" disabled={ph.busy} onClick={ph.gallery}><Icon n="image" size={22} />{ph.busy ? 'تُحفظ' : 'من الهاتف'}</button><button type="button" className="btn line" disabled={ph.busy} onClick={ph.camera}><Icon n="camera" size={22} />صوّر الآن</button></div> : null}
+      {n ? <p className="soft gap">إن ظهر وجه طالب أو اسمه، فاضغط «غطِّ اسمًا» ومرّر إصبعك فوقه.</p> : null}
+      {n ? <button type="button" className="btn line gap" disabled={busy || ph.busy || !!app} onClick={() => void make()}><Icon n="down" />{busy ? 'نجهّز الملف' : 'نزّلها ملف PDF'}</button> : null}
+      {n && !itemIdsOf(p).length ? <p className="soft gap">اختر ماذا يثبت أولًا، حتى يحمل اسم الملف رقم البند.</p> : null}
+      {done ? <p className="yes gap" role="status">{isIOS() ? 'نزل في تطبيق «الملفات».' : 'نزل في مجلد التنزيلات.'} ارفعه إلى OneDrive، ثم ألصق رابطه هنا.</p> : null}
     </div>
   );
 }
@@ -174,7 +213,7 @@ export function EvidenceScreen({ id }: { id: string }) {
   const { box } = useApp(), p = box.papers[id], ok = !!p, fresh = useRef(!p?.done).current;
   const t = ok ? typeOf(p) : undefined, first = useRef<string[]>([]);
   if (ok && !first.current.length) first.current = [...new Set([...itemIdsOf(p), ...(t?.items ?? [])])];
-  const [name, setName] = useState(() => (ok ? (hasContent(p) || p.done ? paperName(p, true) : `${paperName(p, true)}: `) : '')), [need, setNeed] = useState(''), [more, setMore] = useState(false), [sure, setSure] = useState(false);
+  const [name, setName] = useState(() => (ok ? (hasContent(p) || p.done ? paperName(p, true) : `${paperName(p, true)}: `) : '')), [need, setNeed] = useState(''), [more, setMore] = useState(false), [sure, setSure] = useState(false), [pics, setPics] = useState(!!p?.photos.length);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!ok) go('', true); window.scrollTo(0, 0); }, [ok]);
   useEffect(() => { const el = input.current; if (fresh && el && !insideApp()) { el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); } }, []);
@@ -204,6 +243,7 @@ export function EvidenceScreen({ id }: { id: string }) {
         {fresh && t ? <p className="soft" style={{ marginTop: 6 }}>مثال: {t.head}: {t.eg}</p> : null}
         {need === 'name' ? <p className="warn gap" role="alert">اكتب اسمًا قصيرًا يعرفه المدرّس.</p> : null}
         <LinkBox value={p.link} onChange={(v) => edit(id, (q) => ({ ...q, link: v }), true)} />
+        {pics ? <PhotosPdf p={p} /> : <button type="button" className="linkish gap" onClick={() => setPics(true)}>دليلي صور، اجمعها في ملف واحد</button>}
       </section>
       <h2 className="gap-2" style={{ fontSize: '1.25rem' }}>ماذا يثبت؟</h2>
       <p className="soft">اضغط كل بند يظهر في هذا الدليل فعلًا.</p>
@@ -211,6 +251,12 @@ export function EvidenceScreen({ id }: { id: string }) {
       {more ? STANDARDS.map((s) => { const list = others.filter((x) => x.id[0] === String(s.id)); return list.length ? <section key={s.id} className="gap-2"><h3 className="soft" style={{ fontWeight: 600, marginBottom: 8 }}>{s.shortTitle}</h3>{list.map(option)}</section> : null; })
         : <button type="button" className="linkish gap" onClick={() => setMore(true)}>أظهر بقية البنود</button>}
       {need === 'rows' ? <p className="warn gap" role="alert">اختر بندًا واحدًا على الأقل، حتى نعرف أين نضعه في نموذجك.</p> : null}
+      {roomForNote(p) ? (
+        <section className="sheet gap-2">
+          <Field label="أين يظهر ذلك في الدليل؟" hint="(اختياري)"><textarea className="in" rows={2} maxLength={NOTE_LIMIT} data-testid="note" value={p.note ?? ''} placeholder={`مثال: ${(t && WHERE[t.id]) ?? 'في الصفحة الأولى، يبدأ الدرس بموقف من السوق'}`} onChange={(e) => edit(id, (q) => ({ ...q, note: e.target.value || undefined }), true)} /></Field>
+          <p className="soft" style={{ marginTop: 6 }}>سطر واحد يكفي. نكتبه تحت الدليل في نموذجك، ليصل المدرّس إليه مباشرة.</p>
+        </section>
+      ) : null}
       <section className="sheet gap-2">
         <p style={{ fontWeight: 600, marginBottom: 8 }}>لأي خبرة؟</p>
         <ExpSwitch value={exp} exps={expsFor(box)} onChange={(e) => edit(id, (q) => movedTo(q, e))} />
@@ -218,6 +264,7 @@ export function EvidenceScreen({ id }: { id: string }) {
       {p.old?.text.trim() && p.old.text.trim() !== '-' ? <section className="sheet"><details><summary>نصه من النسخة السابقة <span className="chev"><Icon n="chev" size={20} /></span></summary><p className="doc gap">{p.old.text}</p></details></section> : null}
       {!fresh ? sure ? <div className="warn gap-2"><p>يُحذف من أدلتك. يمكنك إرجاعه من «حسابي».</p><div className="pair gap"><button type="button" className="btn red" onClick={remove}>احذفه</button><button type="button" className="btn line" onClick={() => setSure(false)}>أبقه</button></div></div>
         : <button type="button" className="btn plain gap" style={{ color: 'var(--red)' }} onClick={() => setSure(true)}>احذف هذا الدليل</button> : null}
+      {rows.length && name.trim() && !p.photos.length ? <p className="gap-2"><span className="soft">سمِّ ملفه في OneDrive: </span><b style={{ fontWeight: 600 }}>{fileNameOf(p)}</b> <button type="button" className="linkish" onClick={() => copyText(fileNameOf(p), 'نُسخ الاسم.')}>انسخه</button></p> : null}
       <p className="note gap-2">لا تضع في الاسم أو الملف أسماء الطلبة أو وجوههم.</p>
       <div className="bar"><div><button type="button" className="btn main" onClick={save}>{fresh ? 'أضفه' : 'تم'}</button></div></div>
     </main>
@@ -246,10 +293,12 @@ export function ItemScreen({ exp: raw, id }: { exp: string; id: string }) {
             return (
               <article className="item" key={p.id}>
                 <b style={{ fontWeight: 600 }}>{paperName(p, true)}</b>
+                {p.note?.trim() ? <p className="soft">{p.note.trim()}</p> : null}
                 {flaw ? <p className="soft" style={{ color: 'var(--red)' }}>{flaw === 'none' ? 'بلا رابط بعد' : linkProblem(p.link)}</p> : null}
                 <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: 22 }}>
                   <button type="button" className="linkish" onClick={() => go(`e/${p.id}`)}>{flaw === 'none' ? 'أضف الرابط' : 'عدّله'}</button>
                   {!flaw ? <a className="linkish" href={p.link.trim()} target="_blank" rel="noreferrer">افتح الرابط</a> : null}
+                  {p.note?.trim() ? <button type="button" className="linkish" onClick={() => copyText(`${paperName(p, true)}. ${p.note!.trim()}`, 'نُسخ الوصف.')}>انسخ الوصف</button> : null}
                   <button type="button" className="linkish" onClick={() => detach(p)}>لا يخص هذا البند</button>
                 </div>
               </article>

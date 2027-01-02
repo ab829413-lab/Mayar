@@ -27,7 +27,7 @@ export function writeZip(parts: Part[], type: string, now = new Date()): Blob {
     put(h, [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, p.method, 2], [10, time, 2], [12, date, 2], [14, p.crc, 4], [18, p.raw.length, 4], [22, p.size, 4], [26, n.length, 2], [28, 0, 2]]);
     out.push(h.buffer, n, p.raw as BlobPart);
     const c = new DataView(new ArrayBuffer(46));
-    put(c, [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, p.method, 2], [12, time, 2], [14, date, 2], [16, p.crc, 4], [20, p.raw.length, 4], [24, p.size, 4], [28, n.length, 2], [42, at, 4]]);
+    put(c, [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, p.method, 2], [12, time, 2], [14, date, 2], [16, p.crc, 4], [20, p.raw.length, 4], [24, p.size, 4], [28, n.length, 2], [38, p.name.endsWith('/') ? 0x10 : 0, 4], [42, at, 4]]);
     const e = new Uint8Array(46 + n.length); e.set(new Uint8Array(c.buffer)); e.set(n, 46); dir.push(e);
     at += 30 + n.length + p.raw.length;
   }

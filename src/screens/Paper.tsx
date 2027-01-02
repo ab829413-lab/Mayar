@@ -95,19 +95,19 @@ export function Shots({ ids, onRemove, onReplace }: { ids: string[]; onRemove: (
   );
 }
 
-export function usePhotos(id: string) {
+export function usePhotos(id: string, max = MAX_PHOTOS) {
   const cam = useRef<HTMLInputElement>(null), pick = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [bad, setBad] = useState('');
   const take = async (files: FileList | null) => {
     if (!files?.length) return;
     setBusy(true); setBad('');
-    const room = MAX_PHOTOS - (store.box.papers[id]?.photos.length ?? 0), list = [...files].slice(0, Math.max(0, room));
+    const room = max - (store.box.papers[id]?.photos.length ?? 0), list = [...files].slice(0, Math.max(0, room));
     for (const f of list) {
       const small = await shrink(f).catch(() => null);
       if (!small) { setBad('لم نستطع فتح هذه الصورة. صوّر الورقة من الكاميرا، أو اختر صورة أخرى.'); continue; }
       const ref = await addPhoto(small).catch(() => '');
       if (ref) edit(id, (p) => ({ ...p, photos: [...p.photos, ref] })); else setBad('المتصفح لم يسمح بحفظ الصورة. اخرج من التصفح الخفي، أو فرّغ مساحة على الهاتف.');
     }
-    if (files.length > list.length) setBad(`يكفي ${MAX_PHOTOS} صور لكل ورقة.`);
+    if (files.length > list.length) setBad(`يكفي ${max} صور هنا.`);
     if (cam.current) cam.current.value = ''; if (pick.current) pick.current.value = '';
     setBusy(false);
   };

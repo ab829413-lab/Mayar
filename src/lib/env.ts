@@ -27,6 +27,19 @@ export const isTrial = (): boolean => location.hostname.endsWith(`.${HOME_HOST}`
 
 export const whatsapp = (number: string, text: string): string => `https://wa.me/${number.replace(/\D/g, '') || '962780821419'}?text=${encodeURIComponent(text)}`;
 
+/** عنوان منسوخ من شريط المتصفح داخل OneDrive، لا من زر «نسخ الرابط»: home صفحة الملفات، bar ملف أو مجلد قد لا يفتح إلا عند صاحبه. */
+function onedrivePage(u: URL): 'home' | 'bar' | '' {
+  const h = u.hostname.replace(/^www\./, ''), has = ['id', 'resid', 'redeem', 'authkey', 'share'].some((k) => u.searchParams.has(k));
+  if (h === 'onedrive.live.com') return has || /\/(?:redir|embed|download|:\w:)/.test(u.pathname) ? '' : 'home';
+  if (/^(?:office\.com|microsoft365\.com|m365\.cloud\.microsoft|onedrive\.cloud\.microsoft|portal\.office\.com)$/.test(h)) return u.pathname.includes('/:') ? '' : 'home';
+  if (!/\.sharepoint\.com$/.test(h)) return '';
+  if (/\/_layouts\/15\/onedrive\.aspx$/i.test(u.pathname)) return has ? 'bar' : 'home';
+  return /^\/:\w:\/r\//.test(u.pathname) ? 'bar' : u.pathname === '/' ? 'home' : '';
+}
+export const isOneDrive = (raw: string): boolean => { try { return /(?:^|\.)(?:1drv\.ms|onedrive\.live\.com|sharepoint\.com)$/.test(new URL(raw.trim()).hostname); } catch { return false; } };
+/** رابط قد لا يفتح عند المدرّس، لأنه لم يُنسخ من زر المشاركة. */
+export const fromAddressBar = (raw: string): boolean => { try { return onedrivePage(new URL(raw.trim())) === 'bar'; } catch { return false; } };
+
 /** ملاحظة قصيرة عن رابط الشاهد، أو فراغ إذا كان سليمًا. */
 export function linkProblem(raw: string): string {
   const s = raw.trim();
@@ -36,8 +49,9 @@ export function linkProblem(raw: string): string {
   try { u = new URL(s); if (!/^https?:$/.test(u.protocol) || !u.hostname.includes('.') || /\s/.test(s)) throw new Error(); } catch { return 'هذا ليس رابطًا كاملًا. انسخه كما هو، ويبدأ بـ https.'; }
   const at = `${u.hostname.replace(/^www\./, '')}${u.pathname}`;
   if (/^drive\.google\.com\/?(?:drive\/?)?(?:u\/\d+\/?)?(?:my-drive|home|recent|starred|shared-with-me|search|trash)?\/?$/.test(at) && !u.searchParams.has('id')) return 'هذا رابط صفحة Drive نفسها، لا رابط الملف. اضغط النقاط الثلاث بجانب الملف، ثم «نسخ الرابط».';
+  if (onedrivePage(u) === 'home') return 'هذا رابط صفحة OneDrive نفسها، لا رابط الملف. اضغط النقاط الثلاث بجانب الملف، ثم «نسخ الرابط».';
   if (/^photos\.google\.com\/(?!share\/)/.test(at)) return 'هذا الرابط لا يفتح إلا عندك. من صور Google اضغط «مشاركة»، ثم «إنشاء رابط».';
-  if (/^(?:mail\.google\.com|outlook\.(?:live|office|office365)\.com|web\.whatsapp\.com)\//.test(at)) return 'هذا رابط من رسائلك ولا يفتح عند غيرك. احفظ الملف في Drive، ثم انسخ رابطه.';
+  if (/^(?:mail\.google\.com|outlook\.(?:live|office|office365)\.com|web\.whatsapp\.com)\//.test(at)) return 'هذا رابط من رسائلك ولا يفتح عند غيرك. احفظ الملف في OneDrive أو Drive، ثم انسخ رابطه.';
   return '';
 }
 export const needsSharing = (raw: string): boolean => /onedrive|1drv|sharepoint|drive\.google|docs\.google/i.test(raw);

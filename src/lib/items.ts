@@ -47,7 +47,7 @@ export function wanted(box: Box): (codes: string[], exp: Exp) => Wanted {
     if (!lists.has(exp)) lists.set(exp, byItem(box, exp));
     const ids = [...new Set(codes.flatMap((c) => ITEM_OF[c] ?? []))];
     const papers = ids.length ? ids.flatMap((i) => lists.get(exp)![i] ?? []) : evidencesOf(box, exp).filter((p) => codesOf(p).some((c) => codes.includes(c)));
-    return { items: [...new Set(papers)].map((p) => ({ name: paperName(p, true), link: linkProblem(p.link) ? '' : p.link.trim() })), level: ids.length ? levelOf(marks, exp, ids[0]) : markOf(marks, exp, codes[0].slice(0, 3)) };
+    return { items: [...new Set(papers)].map((p) => ({ name: paperName(p, true), link: linkProblem(p.link) ? '' : p.link.trim(), ...(p.note?.trim() ? { note: p.note.trim() } : {}) })), level: ids.length ? levelOf(marks, exp, ids[0]) : markOf(marks, exp, codes[0].slice(0, 3)) };
   };
 }
 
@@ -59,7 +59,7 @@ export function sessionText(box: Box, exp: Exp): { title: string; text: string }
     const code = (x: { codes: string[] }) => [...x.codes].sort().join(' و');
     return {
       title: s.shortTitle,
-      text: [...yes.map((x) => `${code(x)} ${x.name}، من خلال: ${list[x.id].map((p) => paperName(p, true)).join('؛ ')}.`), ...(no.length ? [`${yes.length ? '\n' : ''}ما زال يحتاج إلى دليل: ${no.map((x) => `${code(x)} ${x.name}`).join('، ')}.`] : [])].join('\n'),
+      text: [...yes.map((x) => `${code(x)} ${x.name}، من خلال: ${list[x.id].map((p) => paperName(p, true) + (p.note?.trim() ? ` (${p.note.trim().replace(/[.،؛\s]+$/, '')})` : '')).join('؛ ')}.`), ...(no.length ? [`${yes.length ? '\n' : ''}ما زال يحتاج إلى دليل: ${no.map((x) => `${code(x)} ${x.name}`).join('، ')}.`] : [])].join('\n'),
     };
   });
 }

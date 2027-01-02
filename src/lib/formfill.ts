@@ -5,7 +5,7 @@ import { Doc, El } from './xml';
 
 export type Exp = 1 | 2 | 3;
 export type Level = 1 | 2 | 3;
-export interface Evidence { name: string; link: string }
+export interface Evidence { name: string; link: string; /** سطر يصف أين يظهر البند في الدليل. */ note?: string }
 export interface Wanted { items: Evidence[]; level: Level | 0 }
 /** نص مؤشر معروف. المؤشرات المدموجة في بند واحد لها رمزان. */
 export interface Known { codes: string[]; text: string }
@@ -143,7 +143,7 @@ export function fillForm(d: Doc, rels: string, scan: Scan, want: (codes: string[
   const line = (e: Evidence, look: ReturnType<typeof looksOf>): string => {
     let url = '';
     try { const u = new URL(e.link.trim()); if (/^https?:$/.test(u.protocol)) url = u.href; } catch { /* ليس رابطًا: يُكتب الاسم وحده */ }
-    return `<${w}:p>${look.ppr}${url ? `<${w}:hyperlink${local} r:id="${addLink(url)}" ${w}:history="1">${runs(e.name, look, true)}</${w}:hyperlink>` : runs(e.name, look)}</${w}:p>`;
+    return `<${w}:p>${look.ppr}${url ? `<${w}:hyperlink${local} r:id="${addLink(url)}" ${w}:history="1">${runs(e.name, look, true)}</${w}:hyperlink>` : runs(e.name, look)}</${w}:p>${e.note?.trim() ? `<${w}:p>${look.ppr}${runs(e.note.trim(), look)}</${w}:p>` : ''}`;
   };
   const empty = (p: El): boolean => !d.text(p).trim() && !/<\w+:(?:drawing|pict|object|fldChar|fldSimple|sectPr|br|bookmarkStart|hyperlink|sdt)\b/.test(d.raw(p));
   const sameUrl = (a: string, b: string): boolean => { const f = (u: string) => { try { return new URL(u.trim()).href.replace(/[/?&]+$/, ''); } catch { return u.trim(); } }; return !!a.trim() && f(a) === f(b); };
