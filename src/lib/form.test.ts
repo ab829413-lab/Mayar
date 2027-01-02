@@ -201,7 +201,7 @@ test('من الأدلة إلى ملف Word كامل يُفتح ويُقرأ', as
   const other = new Uint8Array(await buildDocx([{ p: 'نموذج آخر' }], { title: 'x', author: 'y' }).arrayBuffer());
   assert.throws(() => openForm({ owner: 'g', name: 'x', data: other.buffer, at: 1 }), /rows/);
   assert.ok((await buildDocx(evidenceBlocks(box), { title: 'x', author: 'y', landscape: true }).arrayBuffer()).byteLength > 5000);
-  assert.match(sessionText(box, 1)[0].text, /^1\.1\.1 إتقان محتوى المبحث، من خلال: خطة درس: جمع الكسور\.\n/);
+  assert.match(sessionText(box, 1)[0].text, /^نقاط القوة:\n- إتقان محتوى المبحث \(1\.1\.1\): يظهر في «خطة درس: جمع الكسور»\.\n/);
 });
 
 test('روابط لا تفتح عند المدرّس تُكتشف', () => {

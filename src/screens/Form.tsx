@@ -7,7 +7,7 @@ import { buildDocx } from '../lib/docx';
 import { insideApp, isIOS, isOneDrive, saveFile, whatsapp } from '../lib/env';
 import { evidenceBlocks } from '../lib/evidencedoc';
 import { foldersZip } from '../lib/folders';
-import type { Filled } from '../lib/formfill';
+import { Filled, plain } from '../lib/formfill';
 import { FormError, Opened, Refusal, fillFile, keepForm, openForm, storedForm } from '../lib/formfile';
 import { byItem, evidencesOf, expsFor, linkFlaw, sessionText } from '../lib/items';
 import { driveId, opensForAll } from '../lib/linkcheck';
@@ -60,6 +60,8 @@ export function FormScreen() {
   const table = () => { if (named()) saveFile(buildDocx(evidenceBlocks(store.box), { title: 'جدول الأدلة', author: w.name.trim(), header: `جدول الأدلة، ${w.name.trim()}`, landscape: true }), `جدول الأدلة - ${w.name.trim()}.docx`); };
   const nameField = <div className="gap"><Field label="اسمك"><input ref={name} className="in" value={w.name} maxLength={120} autoComplete="name" onChange={(e) => { setNeed(false); setWho({ name: e.target.value }, true); }} /></Field>{need ? <p className="warn gap" role="alert">اكتب اسمك أولًا، لأنه يظهر في الملف.</p> : null}</div>;
   const found = form ? form.scan.rows.length : 0, missed = form?.scan.unknown ?? [];
+  /** جدول المجالات في آخر النموذج، ويُعبّأ بعد الخبرة الثالثة. لا نكتب فيه، ونقول ذلك. */
+  const tail = useMemo(() => !!form && plain(form.xml.replace(/<[^>]+>/g, '')).includes('دليل الانجاز'), [form]);
 
   return (
     <main className="page nav">
@@ -106,6 +108,7 @@ export function FormScreen() {
           </details>
           <button type="button" className="btn main gap-2" disabled={busy || !any} onClick={() => void fill()}><Icon n="down" />{busy ? 'نملأ نموذجك' : 'نزّل نموذجي معبّأً'}</button>
           {done ? <p className="yes gap" role="status">{isIOS() ? 'نزل في تطبيق «الملفات».' : 'نزل في مجلد التنزيلات.'} {done.had ? 'ما كان مكتوبًا في النموذج بقي كما هو. ' : ''}افتحه وراجع كل بند قبل أن ترسله.{!user ? <> وحتى لا تضيع أدلتك <a href="#/me">احفظها على حسابك</a>.</> : null}</p> : null}
+          {tail ? <p className="note gap">آخر جدول في نموذجك عنوانه «بعد نهاية الخبرة الثالثة»، ونتركه فارغًا. اسأل مدرّسك إن كان مطلوبًا منك الآن.</p> : null}
           <button type="button" className="linkish gap" disabled={busy} onClick={() => pick.current?.click()}>ارفع نموذجًا آخر</button>
           <p className="soft">إن كتب المدرّس ملاحظاته على نموذجك، فارفع نسخته. نضيف إليها الجديد فقط، ولا نمس ما فيها.</p>
         </section>
@@ -179,8 +182,8 @@ function Session() {
   const copy = () => void navigator.clipboard.writeText(parts.map((p) => `${p.title}\n${p.text}`).join('\n\n')).then(() => toast('نُسخ النص. الصقه في نموذج الجلسة.'), () => toast('تعذر النسخ. حدّد النص بإصبعك وانسخه.'));
   return (
     <section className="sheet"><details>
-      <summary>نص للجلسة الإرشادية <span className="chev"><Icon n="chev" size={20} /></span></summary>
-      <p className="gap">لكل معيار ما يثبته من أدلتك، وما زال ينقصه. عدّل عليه قبل أن تسلّمه.</p>
+      <summary>مسودة لجلستك الإرشادية <span className="chev"><Icon n="chev" size={20} /></span></summary>
+      <p className="gap">مسودة من أدلتك ومستوياتك: نقاط قوة، وجوانب تطور، وأهداف لكل معيار. اقرأها وعدّلها بكلماتك قبل الجلسة.</p>
       <div className="gap"><ExpSwitch value={exp} exps={exps} onChange={setExp} /></div>
       {has ? <>{parts.map((p) => <div className="gap" key={p.title}><h3 style={{ fontSize: '1rem' }}>{p.title}</h3><p className="doc">{p.text}</p></div>)}<button type="button" className="btn line gap" onClick={copy}>انسخ النص</button></> : <p className="soft gap">لا أدلة لهذه الخبرة بعد.</p>}
     </details></section>

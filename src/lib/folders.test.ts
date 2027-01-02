@@ -52,7 +52,7 @@ test('الوصف يبقى في نسخة الجهاز، ويدخل النموذج
   const b = put(box(), make('خطة: الكسور', ['1.1.1'], { note: 'في الصفحة 2.' }));
   assert.equal(Object.values(readBox(JSON.parse(JSON.stringify(b)))!.papers)[0].note, 'في الصفحة 2.');
   assert.equal(wanted(b)(['1.1.1'], 1).items[0].note, 'في الصفحة 2.');
-  assert.match(sessionText(b, 1)[0].text, /خطة: الكسور \(في الصفحة 2\)\./);
+  assert.match(sessionText(b, 1)[0].text, /«خطة: الكسور»، في الصفحة 2\.\n/);
 });
 
 test('روابط OneDrive: المشاركة تُقبل، وصفحة الملفات تُرفض، وعنوان المتصفح يُنبّه عليه', () => {
@@ -90,4 +90,13 @@ test('ملف PDF: كل موضع في الفهرس يشير إلى جزئه', asy
   assert.ok(s.slice(from).startsWith('xref\n0 10\n')); assert.equal(rows.length, 9);
   rows.forEach((m, i) => assert.ok(s.slice(Number(m[1])).startsWith(`${i + 1} 0 obj\n`)));
   assert.equal([...s.matchAll(/MediaBox \[0 0 841\.89 595\.28\]/g)].length, 1);
+});
+
+test('مسودة الجلسة: من أدلته ومستوياته وحدها، وهدفان على الأكثر', () => {
+  const b = put(box(), make('خطة: الكسور', ['1.1.1', '1.2.2'])); b.self['1/1.1.1'] = { v: 1, at: 1 };
+  const [one, two] = sessionText(b, 1).map((x) => x.text);
+  assert.match(one, /نقاط القوة:[^]*جوانب التطور:[^]*هدفان للتطور:/); assert.ok(!/حصتك/.test(one));
+  assert.equal(one.match(/^- أن /gm)!.length, 2); assert.match(one, /الخبرة الثانية/); assert.match(one, /ما زلت في المستوى الأول في: إتقان محتوى المبحث/); assert.match(two, /لم أضف دليلًا على هذا المعيار بعد/);
+  const all = put(box(), make('كل شيء', ITEMS.map((x) => x.id), { exp: 2 }));
+  for (const x of sessionText(all, 2)) assert.ok(!/جوانب التطور|للتطور:/.test(x.text) && !/undefined/.test(x.text));
 });

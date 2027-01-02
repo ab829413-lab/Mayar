@@ -1,4 +1,4 @@
-import { EV, EV_TYPES, EvId, EvType, ITEM, ITEMS, ITEM_OF } from '../data/items';
+import { EV, EV_TYPES, EvId, EvType, Item, ITEM, ITEMS, ITEM_OF } from '../data/items';
 import { ALL_INDICATORS, INDICATOR_MAP, STANDARDS } from '../data/standards';
 import { paperName, withName } from './compose';
 import { linkProblem } from './env';
@@ -51,15 +51,21 @@ export function wanted(box: Box): (codes: string[], exp: Exp) => Wanted {
   };
 }
 
-/** نص الجلسة الإرشادية: لكل معيار ما له دليل، ثم ما ينقصه. من أدلة المعلم وحدها. */
+/** مسودة الجلسة الإرشادية: لكل معيار نقاط قوة من أدلة المعلم، وجوانب تطور، وهدف أو هدفان من بنوده الناقصة. لا جملة فيها لا يسندها ما أدخله. */
 export function sessionText(box: Box, exp: Exp): { title: string; text: string }[] {
-  const list = byItem(box, exp);
+  const list = byItem(box, exp), end = exp === 1 ? 'في الخبرة الثانية' : 'في الفترة القادمة';
   return STANDARDS.map((s) => {
-    const mine = ITEMS.filter((x) => x.id[0] === String(s.id)), yes = mine.filter((x) => list[x.id]), no = mine.filter((x) => !list[x.id]);
-    const code = (x: { codes: string[] }) => [...x.codes].sort().join(' و');
+    const mine = ITEMS.filter((x) => x.id[0] === String(s.id)), yes = mine.filter((x) => list[x.id]), no = mine.filter((x) => !list[x.id]), weak = yes.filter((x) => levelOf(box.self, exp, x.id) === 1);
+    const code = (x: Item) => [...x.codes].sort().join(' و'), name = (x: Item) => x.name.replace('حصتك', 'حصصي'), tidy = (t: string) => t.trim().replace(/[.،؛\s]+$/, '');
+    const proof = (p: Paper) => `«${paperName(p, true)}»${p.note?.trim() ? `، ${tidy(p.note)}` : ''}`, few = no.slice(0, 4).map(name).join('، ') + (no.length > 4 ? '، وغيرها' : '');
+    const grow = [...(weak.length ? [`- ما زلت في المستوى الأول في: ${weak.map(name).join('، ')}.`] : []), ...(no.length ? [`- لم أوثّق بعد: ${few}.`] : [])];
+    const goals = [...no.map((x) => `- أن أعمل ${end} على «${name(x)}» (${code(x)})، وأوثّقه بدليل من حصصي أو مدرستي.`), ...weak.map((x) => `- أن أرفع مستواي ${end} في «${name(x)}» (${code(x)}).`)].slice(0, 2);
     return {
       title: s.shortTitle,
-      text: [...yes.map((x) => `${code(x)} ${x.name}، من خلال: ${list[x.id].map((p) => paperName(p, true) + (p.note?.trim() ? ` (${p.note.trim().replace(/[.،؛\s]+$/, '')})` : '')).join('؛ ')}.`), ...(no.length ? [`${yes.length ? '\n' : ''}ما زال يحتاج إلى دليل: ${no.map((x) => `${code(x)} ${x.name}`).join('، ')}.`] : [])].join('\n'),
+      text: [
+        `نقاط القوة:\n${yes.length ? yes.map((x) => `- ${name(x)} (${code(x)}): يظهر في ${list[x.id].map(proof).join('، وفي ')}.`).join('\n') : '- لم أضف دليلًا على هذا المعيار بعد.'}`,
+        ...(grow.length ? [`جوانب التطور:\n${grow.join('\n')}`] : []), ...(goals.length ? [`${goals.length > 1 ? 'هدفان' : 'هدف'} للتطور:\n${goals.join('\n')}`] : []),
+      ].join('\n\n'),
     };
   });
 }
