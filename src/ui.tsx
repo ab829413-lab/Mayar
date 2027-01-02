@@ -31,6 +31,7 @@ const P: Record<string, ReactNode> = {
   file: <><path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" /><path d="M14 3v5h5M9 13h6M9 17h6" /></>,
   later: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5.200l3.3 2" /></>,
   list: <><path d="M10 6h10M10 12h10M10 18h10" /><path d="m3.5 6 1.2 1.200L7 4.800M3.5 12l1.2 1.200L7 10.800M3.5 18l1.2 1.200L7 16.8" /></>,
+  plus: <path d="M12 5v14M5 12h14" />,
   down: <path d="M12 4v11m0 0 4.5-4.500M12 15l-4.5-4.500M5 20h14" />,
   chev: <path d="m14.5 6-6 6 6 6" />,
   back: <path d="M5 12h14m0 0-6-6m6 6-6 6" />,
@@ -72,4 +73,6 @@ export const Pick = ({ value, onChange, options, empty, id }: { value: string; o
 /** الصيغة الصحيحة للمعدود: ورقة، ورقتان، 3 أوراق، 11 ورقة. */
 export const papersWord = (n: number): string => (n === 1 ? 'ورقة واحدة' : n === 2 ? 'ورقتان' : n <= 10 ? `${n} أوراق` : `${n} ورقة`);
 export const indicatorsWord = (n: number): string => (n === 1 ? 'مؤشر واحد' : n === 2 ? 'مؤشران' : n <= 10 ? `${n} مؤشرات` : `${n} مؤشرًا`);
+export const proofsWord = (n: number): string => (n === 1 ? 'دليل واحد' : n === 2 ? 'دليلان' : n <= 10 ? `${n} أدلة` : `${n} دليلًا`);
+export const itemsWord = (n: number): string => (n === 1 ? 'بند واحد' : n === 2 ? 'بندان' : n <= 10 ? `${n} بنود` : `${n} بندًا`);
 export const evidencesWord = (n: number): string => (n === 1 ? 'شاهد واحد' : n === 2 ? 'شاهدان' : n <= 10 ? `${n} شواهد` : `${n} شاهدًا`);

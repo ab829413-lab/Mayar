@@ -3,7 +3,7 @@ import { mergeSelf } from './self';
 
 /** ما يراه الطالب من الورقة؛ الصور خارج المقارنة لأنها لا تنتقل بين الأجهزة. */
 const face = (p: Paper): string =>
-  JSON.stringify([p.kind, p.topic, p.grade, p.date, p.link, p.change.slice().sort(), p.done, p.old ?? null,
+  JSON.stringify([p.kind, p.topic, p.grade, p.date, p.link, p.change.slice().sort(), p.done, p.old ?? null, p.name ?? '', p.exp ?? 1, p.rows ? p.rows.slice().sort() : null,
     Object.entries(p.a).filter(([, x]) => x.no || x.p.length || x.own || x.text).sort(([x], [y]) => (x < y ? -1 : 1)).map(([c, x]) => [c, x.p.slice().sort(), x.own ?? '', !!x.no, x.text ?? ''])]);
 export const sameFace = (x: Paper, y: Paper): boolean => face(x) === face(y);
 

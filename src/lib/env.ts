@@ -32,7 +32,12 @@ export function linkProblem(raw: string): string {
   const s = raw.trim();
   if (!s) return '';
   if (/^[a-z]:[\\/]|^file:|^\/(storage|users|home)\//i.test(s)) return 'هذا ملف على جهازك ولن يفتح عند المشرف. ارفعه إلى OneDrive أو Drive، ثم انسخ رابط المشاركة.';
-  try { const u = new URL(s); if (!/^https?:$/.test(u.protocol) || !u.hostname.includes('.')) throw new Error(); } catch { return 'هذا ليس رابطًا كاملًا. انسخه كما هو، ويبدأ بـ https.'; }
+  let u: URL;
+  try { u = new URL(s); if (!/^https?:$/.test(u.protocol) || !u.hostname.includes('.') || /\s/.test(s)) throw new Error(); } catch { return 'هذا ليس رابطًا كاملًا. انسخه كما هو، ويبدأ بـ https.'; }
+  const at = `${u.hostname.replace(/^www\./, '')}${u.pathname}`;
+  if (/^drive\.google\.com\/?(?:drive\/?)?(?:u\/\d+\/?)?(?:my-drive|home|recent|starred|shared-with-me|search|trash)?\/?$/.test(at) && !u.searchParams.has('id')) return 'هذا رابط صفحة Drive نفسها، لا رابط الملف. اضغط النقاط الثلاث بجانب الملف، ثم «نسخ الرابط».';
+  if (/^photos\.google\.com\/(?!share\/)/.test(at)) return 'هذا الرابط لا يفتح إلا عندك. من صور Google اضغط «مشاركة»، ثم «إنشاء رابط».';
+  if (/^(?:mail\.google\.com|outlook\.(?:live|office|office365)\.com|web\.whatsapp\.com)\//.test(at)) return 'هذا رابط من رسائلك ولا يفتح عند غيرك. احفظ الملف في Drive، ثم انسخ رابطه.';
   return '';
 }
 export const needsSharing = (raw: string): boolean => /onedrive|1drv|sharepoint|drive\.google|docs\.google/i.test(raw);

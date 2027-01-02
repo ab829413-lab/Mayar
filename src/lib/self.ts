@@ -1,8 +1,9 @@
+import { ITEMS } from '../data/items';
 import { STANDARDS } from '../data/standards';
 
 export type Level = 1 | 2 | 3;
 export type Exp = 1 | 2 | 3;
-/** المفتاح «الخبرة/المعيار الفرعي» مثل 1/2.1. الخبرة 0 اختيار قديم من النسخة السابقة، يظهر للتذكير فقط. */
+/** المفتاح «الخبرة/المعيار الفرعي» مثل 1/2.1، أو «الخبرة/البند» مثل 1/2.1.2. الخبرة 0 اختيار قديم من النسخة السابقة، يظهر للتذكير فقط. */
 export type SelfMarks = Record<string, { v: Level; at: number }>;
 
 /** المعايير الفرعية العشرة. */
@@ -12,10 +13,12 @@ export const MASTERY = ['none', 'working_towards', 'working_at', 'exceeding'];
 
 export const keyOf = (exp: number, sub: string): string => `${exp}/${sub}`;
 export const markOf = (m: SelfMarks, exp: number, sub: string): Level | 0 => m[keyOf(exp, sub)]?.v ?? 0;
+/** مستوى بند في النموذج: ما اختاره له وحده، وإلا فمستوى معياره الفرعي. */
+export const levelOf = (m: SelfMarks, exp: number, item: string): Level | 0 => markOf(m, exp, item) || markOf(m, exp, item.slice(0, 3));
 export const countOf = (m: SelfMarks, exp: number): number => SUBS.filter((s) => markOf(m, exp, s.code)).length;
 export const isComplete = (m: SelfMarks, exp: number): boolean => countOf(m, exp) === SUBS.length;
 
-const KEYS = new Set([0, 1, 2, 3].flatMap((e) => SUBS.map((s) => keyOf(e, s.code))));
+const KEYS = new Set([...[0, 1, 2, 3].flatMap((e) => SUBS.map((s) => keyOf(e, s.code))), ...[1, 2, 3].flatMap((e) => ITEMS.map((x) => keyOf(e, x.id)))]);
 const isLevel = (v: unknown): v is Level => v === 1 || v === 2 || v === 3;
 
 export function cleanSelf(raw: unknown): SelfMarks {

@@ -17,7 +17,7 @@ import { Tabs, openRow } from './Home';
 import { LeaveApp } from './Start';
 
 export const setWho = (part: Partial<Who>, soft = false): void => store.commit((b) => ({ ...b, who: { ...b.who, ...part, at: tick(b.who.at) } }), soft);
-const TRACKS = { 'قبل الخدمة (الدبلوم العالي)': 'pre_service', 'أثناء الخدمة (الدبلوم المهني)': 'in_service' } as const;
+export const TRACKS = { 'قبل الخدمة (الدبلوم العالي)': 'pre_service', 'أثناء الخدمة (الدبلوم المهني)': 'in_service' } as const;
 
 /** الصور الموجودة فعلًا على هذا الجهاز، لأن أرقام الملاحق تُبنى عليها. */
 export function usePhotosHere(box: Box): { have: Set<string> | undefined; ids: string } {
@@ -64,7 +64,6 @@ export function FileScreen() {
               <summary>بقية بيانات الغلاف <span className="chev"><Icon n="chev" size={20} /></span></summary>
               <Field label="الجامعة">{free ? <input className="in" value={w.uni} maxLength={120} onChange={(e) => setWho({ uni: e.target.value }, true)} placeholder="اكتب اسمها" />
                 : <Pick value={w.uni} onChange={(v) => { if (v === 'غيرها') { setFree(true); setWho({ uni: '' }); } else setWho({ uni: v }); }} options={[...UNIVERSITIES, 'غيرها']} empty="اختر" />}</Field>
-              <Field label="البرنامج"><Pick value={Object.entries(TRACKS).find(([, v]) => v === w.track)?.[0] ?? ''} onChange={(v) => setWho({ track: TRACKS[v as keyof typeof TRACKS] ?? '' })} options={Object.keys(TRACKS)} empty="اختر" /></Field>
               <Field label="رقمك الجامعي"><input className="in" value={w.number} maxLength={30} inputMode="numeric" onChange={(e) => setWho({ number: e.target.value }, true)} /></Field>
               <Field label="اسم المشرف"><input className="in" value={w.supervisor} maxLength={80} onChange={(e) => setWho({ supervisor: e.target.value }, true)} /></Field>
               <Field label="المدرسة التي تتدرب فيها"><input className="in" value={w.school} maxLength={100} onChange={(e) => setWho({ school: e.target.value }, true)} /></Field>

@@ -10,9 +10,9 @@ export default defineConfig({
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
         id: '/',
-        name: 'معيار: ملف معايير المعلمين',
+        name: 'معيار: ملفك في دبلوم المعلمين',
         short_name: 'معيار',
-        description: 'صوّر ورقتك، واضغط على ما فعلته، وخذ ملف Word مرتبًا على مؤشرات معايير المعلمين الـ38.',
+        description: 'أضف أدلتك وروابطها، واختر ما تثبته، وخذ نموذجك معبّأً في Word.',
         theme_color: '#0E5A52',
         background_color: '#DBE7E0',
         display: 'standalone',

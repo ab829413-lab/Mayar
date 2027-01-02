@@ -197,9 +197,9 @@ export async function push(uid: string, box: Box, plan: Plan, cloud: Cloud, unli
 export async function pullSelf(uid: string): Promise<SelfMarks> {
   const docs = await listAll(uid, 'indicators').catch((e) => { throw fail(e); }), out: SelfMarks = {}, old: Record<string, string> = {};
   for (const d of docs) {
-    const x = d.data(), v = MASTERY.indexOf(str(x.mastery)), m = d.id.match(/^self([1-3])_(\d)_(\d)$/);
+    const x = d.data(), v = MASTERY.indexOf(str(x.mastery)), m = d.id.match(/^self([1-3])_(\d)_(\d)(?:_(\d))?$/);
     if (v <= 0) continue;
-    if (m) out[keyOf(Number(m[1]), `${m[2]}.${m[3]}`)] = { v: v as Level, at: Number(x.clientUpdatedAt) || millis(x.updatedAt) || 1 }; else old[str(x.indicatorCode)] = str(x.mastery);
+    if (m) out[keyOf(Number(m[1]), m.slice(2).filter(Boolean).join('.'))] = { v: v as Level, at: Number(x.clientUpdatedAt) || millis(x.updatedAt) || 1 }; else old[str(x.indicatorCode)] = str(x.mastery);
   }
   return { ...oldMarks(old), ...out };
 }
@@ -209,9 +209,9 @@ export async function pushSelf(uid: string, marks: SelfMarks, known: SelfMarks):
   const write = (stamped: boolean): Promise<void> => {
     const b = writeBatch(db), at = serverTimestamp();
     for (const [key, m] of Object.entries(marks)) {
-      const [exp, sub] = key.split('/'), ref = doc(db, 'users', uid, 'indicators', `self${exp}_${sub.replace('.', '_')}`);
+      const [exp, sub] = key.split('/'), ref = doc(db, 'users', uid, 'indicators', `self${exp}_${sub.replace(/\./g, '_')}`);
       const change = { mastery: MASTERY[m.v], updatedAt: at, ...(stamped ? { clientUpdatedAt: Math.floor(m.at) } : {}) };
-      if (known[key]) b.update(ref, change); else b.set(ref, { ownerId: uid, indicatorCode: `${sub}.1`, ...change, createdAt: at });
+      if (known[key]) b.update(ref, change); else b.set(ref, { ownerId: uid, indicatorCode: sub.length > 3 ? sub : `${sub}.1`, ...change, createdAt: at });
     }
     return commit(b);
   };

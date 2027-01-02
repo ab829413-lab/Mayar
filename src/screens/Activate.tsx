@@ -15,22 +15,22 @@ const WRONG: Record<string, string> = {
 };
 
 export function Activate() {
-  const { user, active, admin, pay, busy, signIn, canStart } = useApp(), [code, setCode] = useState(''), [bad, setBad] = useState(''), [wait, setWait] = useState(false), app = insideApp();
+  const { box, user, active, admin, pay, busy, signIn, canStart } = useApp(), inside = box.who.track === 'in_service', [code, setCode] = useState(''), [bad, setBad] = useState(''), [wait, setWait] = useState(false), app = insideApp();
   const redeem = async () => {
     if (!user) return;
     if (!isValidActivationCodeFormat(code)) { setBad(WRONG.invalid_format); return; }
     setWait(true); setBad('');
     const r = await (await import('../lib/firebase')).redeemActivationCode(user.uid, code);
     setWait(false);
-    if (r.ok === true) { toast('فُعّلت النسخة الكاملة. كل الأوراق مفتوحة لك.'); go('', true); } else setBad(WRONG[r.reason]);
+    if (r.ok === true) { toast('فُعّلت النسخة الكاملة. كل شيء مفتوح لك.'); go('', true); } else setBad(WRONG[r.reason]);
   };
-  if (active || admin) return <main className="page"><Head title="النسخة الكاملة" onBack={() => go('')} /><section className="sheet"><p>{active ? 'النسخة الكاملة مفعّلة على حسابك.' : 'أنت صاحب المنصة، فكل الأوراق مفتوحة لك.'}</p><a className="btn main gap" href="#/">ارجع إلى الأوراق</a></section></main>;
+  if (active || admin) return <main className="page"><Head title="النسخة الكاملة" onBack={() => go('')} /><section className="sheet"><p>{active ? 'النسخة الكاملة مفعّلة على حسابك.' : 'أنت صاحب المنصة، فكل شيء مفتوح لك.'}</p><a className="btn main gap" href="#/">{inside ? 'ارجع إلى الأدلة' : 'ارجع إلى الأوراق'}</a></section></main>;
   return (
     <main className="page">
       <Head title="النسخة الكاملة" onBack={() => go('')} />
-      <h1 className="ask">{canStart ? 'افتح الأوراق الـ15 كلها' : 'أنهيت أوراقك المجانية الثلاث'}</h1>
+      <h1 className="ask">{inside ? (canStart ? 'أدلة بلا عدد محدود' : 'أضفت أدلتك المجانية الثلاثة') : canStart ? 'افتح الأوراق الـ15 كلها' : 'أنهيت أوراقك المجانية الثلاث'}</h1>
       <section className="sheet gap">
-        <ul className="todo"><li>الأوراق الـ15 ونماذجها الجاهزة</li><li>نص مكتوب لكل مؤشر من الـ38</li><li>ملف Word كامل مع الصور والبيان الختامي</li><li>حفظ على حسابك في الهاتف والحاسوب</li></ul>
+        {inside ? <ul className="todo"><li>أدلة بلا عدد محدود، للخبرتين الأولى والثانية</li><li>نموذجك معبّأ بالأسماء والروابط ومستواك</li><li>نص للجلسة الإرشادية بعد كل خبرة</li><li>حفظ على حسابك في الهاتف والحاسوب</li></ul> : <ul className="todo"><li>الأوراق الـ15 ونماذجها الجاهزة</li><li>نص مكتوب لكل مؤشر من الـ38</li><li>ملف Word كامل مع الصور والبيان الختامي</li><li>حفظ على حسابك في الهاتف والحاسوب</li></ul>}
         <p className="price gap">{pay.priceText}</p>
         {pay.cliqAlias ? <p className="soft">CliQ: <b className="ltr">{pay.cliqAlias}</b></p> : null}
         <p className="soft gap">{pay.note}</p>

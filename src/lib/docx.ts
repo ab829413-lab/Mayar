@@ -1,4 +1,5 @@
 // كاتب ملفات Word صغير (docx) بلا مكتبات: نص من اليمين لليسار، جداول، صور، روابط، وترقيم صفحات.
+import { plainPart, writeZip } from './zip';
 
 export interface Run { t: string; b?: boolean; i?: boolean; size?: number; color?: string; url?: string; to?: string }
 export type Text = string | Run | Run[];
@@ -11,13 +12,13 @@ export type Block = Para | Table | Picture | 'page';
 
 export interface DocOptions { title: string; author: string; header?: string; landscape?: boolean; pageNumbers?: boolean }
 
-const esc = (s: string): string =>
+export const esc = (s: string): string =>
   s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const GREEN = '0E5A52';
 // الأرقام واللاتيني في قطعة مستقلة حتى لا ينقلب ترتيبها داخل السطر العربي.
 const WORD = "[A-Za-z0-9]+(?:[.,:/@%+&_'’-]+[A-Za-z0-9]+)*%?";
-const LATIN = new RegExp(`(${WORD}(?: +${WORD})*)`);
+export const LATIN = new RegExp(`(${WORD}(?: +${WORD})*)`);
 
 function runXml(r: Run): string {
   const props = (rtl: boolean) =>
@@ -25,27 +26,7 @@ function runXml(r: Run): string {
   return r.t.split(LATIN).map((s, i) => (s ? `<w:r>${props(i % 2 === 0)}<w:t xml:space="preserve">${esc(s)}</w:t></w:r>` : '')).join('');
 }
 
-const crcTable = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
-const crc32 = (b: Uint8Array): number => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = crcTable[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
-
-export function zip(files: [string, Uint8Array][], now = new Date()): Blob {
-  const enc = new TextEncoder(), parts: BlobPart[] = [], dir: Uint8Array[] = [];
-  const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1), date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
-  let at = 0;
-  for (const [name, data] of files) {
-    const n = enc.encode(name), crc = crc32(data);
-    const h = new DataView(new ArrayBuffer(30));
-    [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, time, 2], [12, date, 2], [14, crc, 4], [18, data.length, 4], [22, data.length, 4], [26, n.length, 2], [28, 0, 2]].forEach(([o, v, s]) => (s === 4 ? h.setUint32(o, v, true) : h.setUint16(o, v, true)));
-    parts.push(h.buffer, n, data as BlobPart);
-    const c = new DataView(new ArrayBuffer(46));
-    [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, time, 2], [14, date, 2], [16, crc, 4], [20, data.length, 4], [24, data.length, 4], [28, n.length, 2], [42, at, 4]].forEach(([o, v, s]) => (s === 4 ? c.setUint32(o, v, true) : c.setUint16(o, v, true)));
-    const e = new Uint8Array(46 + n.length); e.set(new Uint8Array(c.buffer)); e.set(n, 46); dir.push(e);
-    at += 30 + n.length + data.length;
-  }
-  const size = dir.reduce((s, d) => s + d.length, 0), end = new DataView(new ArrayBuffer(22));
-  [[0, 0x06054b50, 4], [8, files.length, 2], [10, files.length, 2], [12, size, 4], [16, at, 4]].forEach(([o, v, s]) => (s === 4 ? end.setUint32(o, v, true) : end.setUint16(o, v, true)));
-  return new Blob([...parts, ...(dir as BlobPart[]), end.buffer], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
-}
+export const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 export function buildDocx(blocks: Block[], opt: DocOptions): Blob {
   const rels: string[] = [], media: [string, Uint8Array][] = [], marks = new Map<string, number>();
@@ -135,5 +116,5 @@ export function buildDocx(blocks: Block[], opt: DocOptions): Blob {
   if (numbers) files.push(['word/footer1.xml', `${X}<w:ftr ${NS}><w:p><w:pPr><w:pStyle w:val="Footer"/><w:bidi/></w:pPr>${field('PAGE')}</w:p></w:ftr>`]);
   files.push(['word/_rels/document.xml.rels', `${X}<Relationships xmlns="${PKG}/relationships"><Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${REL}/settings" Target="settings.xml"/>${opt.header ? `<Relationship Id="rId3" Type="${REL}/header" Target="header1.xml"/>` : ''}${numbers ? `<Relationship Id="rId4" Type="${REL}/footer" Target="footer1.xml"/>` : ''}${rels.join('')}</Relationships>`]);
   const enc = new TextEncoder();
-  return zip([...files.map(([n, s]): [string, Uint8Array] => [n, enc.encode(s)]), ...media]);
+  return writeZip([...files.map(([n, s]) => plainPart(n, enc.encode(s))), ...media.map(([n, d]) => plainPart(n, d))], DOCX_TYPE);
 }

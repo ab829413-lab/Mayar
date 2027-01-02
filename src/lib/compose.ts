@@ -49,9 +49,18 @@ export function textFor(p: Paper, code: string): string {
 /** اسم الورقة كما يظهر في ملف Word وفي القوائم. */
 export function paperName(p: Paper, formal = false): string {
   if (p.kind === 'old') return p.old?.title || 'شاهد سابق';
+  if (p.name?.trim()) return p.name.trim();
   const base = formal ? KIND[p.kind].doc : KIND[p.kind].name;
   const t = p.topic.trim();
   return t ? `${base}: ${t}` : base;
+}
+
+/** يحفظ الاسم كما كتبه صاحبه. إن كان «نوع الورقة: عنوان» فالعنوان وحده يكفي. */
+export function withName(p: Paper, full: string): Paper {
+  if (p.kind === 'old') return p;
+  const doc = KIND[p.kind].doc, t = full.trim(), head = `${doc}: `;
+  if (t === doc || t.startsWith(head)) return { ...p, topic: t.slice(head.length).trim(), name: undefined };
+  return { ...p, topic: '', name: t || undefined };
 }
 
 /** يضيف خيارًا أو يزيله، ويزيل ما يتعارض معه. */

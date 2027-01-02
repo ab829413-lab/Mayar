@@ -12,13 +12,15 @@ import { sync } from './lib/sync';
 import { Activate } from './screens/Activate';
 import { Admin } from './screens/Admin';
 import { FileScreen } from './screens/File';
+import { FormScreen } from './screens/Form';
 import { Home } from './screens/Home';
 import { Me } from './screens/Me';
 import { Old } from './screens/Old';
 import { NewPaper, PaperScreen } from './screens/Paper';
 import { SelfScreen } from './screens/Self';
 import { Start } from './screens/Start';
-import { Toast, papersWord, toast, useRoute, useStore } from './ui';
+import { AddEvidence, EvidenceScreen, ItemScreen, TeacherHome } from './screens/Teacher';
+import { Toast, papersWord, proofsWord, toast, useRoute, useStore } from './ui';
 
 type Fb = typeof import('./lib/firebase');
 const SIGN_IN: [RegExp, string][] = [
@@ -82,9 +84,11 @@ export default function App() {
 
   const canStart = active || admin || countedPapers(box).length < FREE_PAPERS, [name = '', a = '', b = ''] = route;
   if (!known && !box.started && hasOld()) return <main className="page"><p className="gap-2">ننقل شواهدك السابقة. لحظة.</p></main>;
+  const inside = box.who.track === 'in_service';
   const screen = claim ? <Claim onDone={() => setClaim(false)} uid={user!.uid} />
     : name === 'admin' ? <Admin /> : name === 'me' ? <Me /> : name === 'activate' ? <Activate />
-      : !box.started ? <Start /> : name === 'file' ? <FileScreen /> : name === 'old' ? <Old /> : name === 'self' ? <SelfScreen exp={a} step={b} />
+      : !box.started ? <Start /> : inside && !['old', 'self', 'form', 'file', 'add', 'e', 'i'].includes(name) ? <TeacherHome /> : name === 'form' || (inside && name === 'file') ? <FormScreen />
+      : name === 'add' ? <AddEvidence key={`${a}/${b}`} exp={a} item={b} /> : name === 'e' ? <EvidenceScreen key={a} id={a} /> : name === 'i' ? <ItemScreen key={`${a}/${b}`} exp={a} id={b} /> : name === 'file' ? <FileScreen /> : name === 'old' ? <Old /> : name === 'self' ? <SelfScreen exp={a} step={b} />
         : name === 'new' ? <NewPaper key={a} kind={a as KindId} /> : name === 'p' ? <PaperScreen key={a} id={a} step={b || 'next'} /> : <Home />;
   return (
     <Ctx.Provider value={{ box, user, active, admin, pay, setPay, busy, signIn, signOut, canStart }}>
@@ -97,12 +101,12 @@ export default function App() {
 
 /** بعد الدخول: على الجهاز أوراق كُتبت قبل الدخول. لا نضمها إلى الحساب إلا إذا قال صاحبه إنها له. */
 function Claim({ onDone, uid }: { onDone: () => void; uid: string }) {
-  const list = papersOf(store.guest() ?? store.box).filter(hasContent);
+  const guest = store.guest() ?? store.box, list = papersOf(guest).filter(hasContent), inside = guest.who.track === 'in_service', count = inside ? proofsWord : papersWord;
   return (
     <main className="page">
-      <h1 className="ask gap-2"><span className="mark">هل هذه الأوراق لك؟</span></h1>
-      <p className="gap">وجدنا على هذا الهاتف {papersWord(list.length)} كُتبت قبل الدخول:</p>
-      <section className="sheet gap"><ul className="todo">{list.slice(0, 8).map((p) => <li key={p.id}>{paperName(p)}</li>)}{list.length > 8 ? <li className="soft">و{papersWord(list.length - 8)} غيرها</li> : null}</ul></section>
+      <h1 className="ask gap-2"><span className="mark">{inside ? 'هل هذه الأدلة لك؟' : 'هل هذه الأوراق لك؟'}</span></h1>
+      <p className="gap">وجدنا على هذا الهاتف {count(list.length)} كُتبت قبل الدخول:</p>
+      <section className="sheet gap"><ul className="todo">{list.slice(0, 8).map((p) => <li key={p.id}>{paperName(p, inside)}</li>)}{list.length > 8 ? <li className="soft">و{count(list.length - 8)} غيرها</li> : null}</ul></section>
       <div className="gap-2">
         <button type="button" className="btn main" onClick={() => { store.claimGuest(); onDone(); toast('ضُمّت إلى حسابك.'); }}>نعم، ضمّها إلى حسابي</button>
         <button type="button" className="btn line" onClick={() => { try { sessionStorage.setItem('mayar3:no', uid); } catch { /* لا يضر */ } onDone(); }}>لا، هي لشخص آخر</button>

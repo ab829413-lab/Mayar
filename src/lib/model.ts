@@ -1,5 +1,6 @@
+import { EV_TYPES } from '../data/items';
 import { KIND, KindId } from '../data/papers';
-import type { SelfMarks } from './self';
+import type { Exp, SelfMarks } from './self';
 
 /** إجابة الطالب عن سؤال مؤشر واحد. */
 export interface Answer {
@@ -40,6 +41,12 @@ export interface Paper {
   made: number;
   at: number;
   old?: OldEvidence;
+  /** أثناء الخدمة: اسم الدليل كما كتبه المعلم، إذا لم يكن «نوع الورقة: عنوانها». */
+  name?: string;
+  /** الخبرة التي ينتمي إليها الدليل. غيابها يعني الأولى. */
+  exp?: Exp;
+  /** أثناء الخدمة: البنود التي قال المعلم إن الدليل يثبتها. غيابها يعني ما تدل عليه إجاباته. */
+  rows?: string[];
 }
 
 export interface Who {
@@ -103,9 +110,12 @@ export function newPaper(kind: KindId, who: Who): Paper {
 
 export const isAnswered = (a?: Answer): boolean => !!a && !a.no && (a.p.length > 0 || !!a.own?.trim() || !!a.text?.trim());
 
-/** هل في الورقة شيء يستحق الحفظ؟ */
+const HEADS = new Set(EV_TYPES.map((t) => t.head));
+/** هل في الورقة شيء يستحق الحفظ؟ اسم النوع وحده لا يكفي حتى يضغط صاحبه «أضفه». */
 export const hasContent = (p: Paper): boolean =>
-  p.kind === 'old' || !!p.topic.trim() || !!p.link.trim() || p.photos.length > 0 || Object.values(p.a).some((x) => x.no || isAnswered(x));
+  p.kind === 'old' || (!!p.name?.trim() && (p.done || !HEADS.has(p.name.trim()))) || (!!p.rows?.length && p.done) || !!p.topic.trim() || !!p.link.trim() || p.photos.length > 0 || Object.values(p.a).some((x) => x.no || isAnswered(x));
+
+export const expOf = (p: Paper): Exp => (p.kind === 'old' ? ((p.old && p.old.exp >= 1 && p.old.exp <= 3 ? p.old.exp : 1) as Exp) : p.exp ?? 1);
 
 /** المؤشرات التي تثبتها الورقة فعلًا. */
 export function codesOf(p: Paper): string[] {
